@@ -1,127 +1,98 @@
 # TradingSandbox
 
+A Robinhood-style paper trading platform where you trade with fake money at real market prices. Built with React, Spring Boot, Python FastAPI, and PostgreSQL.
+
+## Features
+
+- **Paper trading** with $100,000 starting balance at live market prices
+- **Queued orders** when market is closed, auto-executed at next open
+- **Fractional shares** (0.01 minimum)
+- **Stock detail pages** with price charts (1D, 1W, 1M, 3M, 6M, 1Y), company info, and key stats
+- **Portfolio history chart** tracking value over time
+- **Watchlist** to track stocks you're interested in
+- **In-app notifications** for trades, queued orders, account events
+- **Password reset** and **account reset** (back to $100k)
+- **Dark/light mode**
+
 ## Prerequisites
 
 - Java 17 (JDK)
 - Node.js 20+
 - Python 3.8+
-- PostgreSQL (or Docker)
-
-**First time?** See [SETUP.md](SETUP.md) for detailed installation instructions.
+- Docker Desktop (for PostgreSQL)
+- [Alpaca Markets](https://alpaca.markets/) account (free paper trading API keys)
 
 ## Quick Start
 
-This project uses a unified build system (similar to Amazon's brazil-build) to manage all services.
-You can use either the `builder` script or `make` commands - they both use the same configuration.
+```bash
+# 1. First-time setup — checks prerequisites, creates .env files
+./builder setup
 
-### Using Builder (Bash Script)
+# 2. Add your Alpaca API keys to DataAcquisition/.env
+
+# 3. Start everything (database + all 3 services)
+./builder run-all
+```
+
+Services will be available at:
+- **Frontend:** http://localhost:5173
+- **API:** http://localhost:8080
+- **Data Service:** http://localhost:8000
+
+## Builder Commands
 
 ```bash
-# Build all services
-./builder build
+# Setup & Database
+./builder setup            # Check prerequisites, create .env files
+./builder db-start         # Start PostgreSQL via Docker
+./builder db-stop          # Stop PostgreSQL container
+./builder db-reset         # Delete all database data (destructive!)
 
-# Run all services
-./builder run-all
+# Build
+./builder build            # Build all services
+./builder build-api        # Build API only
+./builder build-frontend   # Build Frontend only
+./builder build-data       # Setup DataAcquisition venv + deps
 
-# Run individual services
-./builder run-api          # Spring Boot API
-./builder run-frontend     # React Frontend
-./builder run-data         # Python Data Acquisition
+# Run
+./builder run-all          # Start DB + all services concurrently
+./builder run-api          # Run API service
+./builder run-frontend     # Run Frontend dev server
+./builder run-data         # Run DataAcquisition service
 
-# Run tests
-./builder test             # All tests
-./builder test-api         # API tests only
-./builder test-frontend    # Frontend tests + linting
+# Test
+./builder test             # Run all tests
+./builder test-api         # API tests
+./builder test-frontend    # Frontend tests + lint
 ./builder test-data        # Python tests
 
-# Clean build artifacts
-./builder clean
-
-# Utilities
+# Other
+./builder clean            # Clean all build artifacts
 ./builder config           # Show current configuration
 ./builder status           # Show running services
 ./builder stop             # Stop all services
-./builder help             # Show help
 ```
 
-### Using Make
+All commands are also available via `make` (e.g., `make run-all`, `make db-start`).
 
-**Note:** Requires GNU Make to be installed. Install with:
-```bash
-# Ubuntu/Debian
-sudo apt-get install build-essential
+## Configuration
 
-# macOS
-xcode-select --install
-```
+### Environment Files
 
-Usage:
-```bash
-# Build all services
-make build
+| File | Purpose |
+|------|---------|
+| `TradingSandboxAPI/.env` | Database URL, JWT secret, FastAPI access key |
+| `DataAcquisition/.env` | Alpaca API keys, access key hash |
+| `TradingSandbox-FrontEnd/.env` | API base URL |
 
-# Run all services
-make run-all
+Run `./builder setup` to generate these with defaults. You only need to add your Alpaca keys to `DataAcquisition/.env`.
 
-# Run individual services
-make run-api
-make run-frontend
-make run-data
+### Build Config
 
-# Run tests
-make test
-make test-api
-make test-frontend
-make test-data
-
-# Clean build artifacts
-make clean
-
-# Utilities
-make config           # Show current configuration
-make status           # Show running services
-make stop             # Stop all services
-make install          # Install all dependencies
-make help             # Show all targets
-```
-
-### Configuration
-
-There are TWO configuration files:
-
-#### 1. [bb.config](bb.config) - Build System Configuration
-Controls the build tool behavior:
-- Service ports for dev servers
-- Build options (Maven, npm, Python)
-- Spring profiles
-- Virtual environment settings
-
-Example:
-```bash
-# Change dev server ports
-API_PORT=8080
-FRONTEND_PORT=5173
-DATA_PORT=8001
-```
-
-#### 2. TradingSandboxAPI/.env - Application Runtime Configuration
-Contains sensitive application configuration (auto-loaded by `builder` and `make`):
-- Database credentials
-- API keys
-- JWT secrets
-- Service URLs
-
-**First-time setup:**
-```bash
-# Copy example and edit with your values
-cp .env.example TradingSandboxAPI/.env
-# Then edit TradingSandboxAPI/.env with your actual credentials
-```
-
-The `.env` file is automatically loaded when you run services via `./builder run-api` or `make run-api`.
+[bb.config](bb.config) controls service ports, Spring profiles, and build options.
 
 ## Project Structure
 
-- **TradingSandboxAPI/** - Java Spring Boot REST API
-- **TradingSandbox-FrontEnd/** - React/TypeScript Frontend
-- **DataAcquisition/** - Python FastAPI Service
+- **TradingSandboxAPI/** — Java Spring Boot REST API (auth, trading, portfolio, notifications)
+- **TradingSandbox-FrontEnd/** — React/TypeScript frontend (Vite, Recharts, Lucide icons)
+- **DataAcquisition/** — Python FastAPI service (Alpaca market data, yfinance company info)
