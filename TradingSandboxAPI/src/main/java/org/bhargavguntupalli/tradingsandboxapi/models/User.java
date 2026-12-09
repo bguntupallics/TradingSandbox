@@ -10,7 +10,7 @@ import java.math.BigDecimal;
 @Table(name = "users")
 public class User {
     @Getter
-    @Id @GeneratedValue
+    @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
     @Getter @Setter

@@ -12,7 +12,7 @@ import java.math.BigDecimal;
 public class Holding {
 
     @Getter
-    @Id @GeneratedValue
+    @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
     @Getter @Setter

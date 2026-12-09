@@ -1,12 +1,32 @@
+import { useState, useEffect } from 'react';
 import { NavLink } from 'react-router-dom'
 import {
     Home,
     User,
-    Search
+    Search,
+    Bell
 } from 'lucide-react';
 import { ThemeToggle } from './ThemeToggle.tsx';
+import { fetchUnreadCount } from '../services/api';
 
 export function Navbar() {
+    const [unreadCount, setUnreadCount] = useState(0);
+
+    useEffect(() => {
+        fetchUnreadCount()
+            .then(setUnreadCount)
+            .catch(() => {});
+
+        // Poll every 30 seconds
+        const interval = setInterval(() => {
+            fetchUnreadCount()
+                .then(setUnreadCount)
+                .catch(() => {});
+        }, 30000);
+
+        return () => clearInterval(interval);
+    }, []);
+
     return (
         <nav className="navbar">
             {/* Left: Logo (optional) */}
@@ -33,6 +53,18 @@ export function Navbar() {
                     <NavLink to="/search" className="nav-item">
                         <Search className="nav-icon"/>
                         <span className="nav-label">Search</span>
+                    </NavLink>
+                </li>
+
+                <li>
+                    <NavLink to="/notifications" className="nav-item notification-nav-item">
+                        <Bell className="nav-icon"/>
+                        <span className="nav-label">Notifications</span>
+                        {unreadCount > 0 && (
+                            <span className="notification-badge">
+                                {unreadCount > 99 ? '99+' : unreadCount}
+                            </span>
+                        )}
                     </NavLink>
                 </li>
 

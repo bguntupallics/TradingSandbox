@@ -1,4 +1,4 @@
-.PHONY: help build build-api build-frontend build-data run-api run-frontend run-data run-all test test-api test-frontend test-data clean clean-api clean-frontend clean-data install
+.PHONY: help build build-api build-frontend build-data run-api run-frontend run-data run-all test test-api test-frontend test-data clean clean-api clean-frontend clean-data install setup db-start db-stop db-reset
 
 # Load configuration
 include bb.config
@@ -14,9 +14,23 @@ YELLOW := \033[1;33m
 RED := \033[0;31m
 NC := \033[0m
 
+##@ Setup Commands
+
+setup: ## Check prerequisites and create env files
+	@./builder setup
+
+db-start: ## Start PostgreSQL via Docker
+	@./builder db-start
+
+db-stop: ## Stop PostgreSQL container
+	@./builder db-stop
+
+db-reset: ## Delete all database data (destructive!)
+	@./builder db-reset
+
 ##@ Build Commands
 
-build: ## Build all services
+build: ## Build all services (no tests)
 	@echo "$(BLUE)[INFO]$(NC) Building all services..."
 	@$(MAKE) build-api
 	@$(MAKE) build-frontend
@@ -28,9 +42,9 @@ build-api: ## Build API service
 	@cd $(API_DIR) && ./mvnw clean package $(MAVEN_OPTS)
 	@echo "$(GREEN)[SUCCESS]$(NC) API build complete"
 
-build-frontend: ## Build Frontend service
+build-frontend: ## Build Frontend service (npm install)
 	@echo "$(BLUE)[INFO]$(NC) Building Frontend (npm)..."
-	@cd $(FRONTEND_DIR) && npm install $(NPM_INSTALL_OPTS) && npm run build
+	@cd $(FRONTEND_DIR) && npm install $(NPM_INSTALL_OPTS)
 	@echo "$(GREEN)[SUCCESS]$(NC) Frontend build complete"
 
 build-data: ## Setup DataAcquisition service
@@ -47,7 +61,7 @@ build-data: ## Setup DataAcquisition service
 			fi; \
 		fi && \
 		. $(PYTHON_VENV_DIR)/bin/activate && \
-		pip install -r requirements.txt
+		pip install -q -r requirements.txt
 	@echo "$(GREEN)[SUCCESS]$(NC) DataAcquisition setup complete"
 
 ##@ Run Commands
@@ -59,6 +73,7 @@ run-api: ## Run API service
 		set -a && . $(ENV_FILE) && set +a && \
 		cd $(API_DIR) && ./mvnw spring-boot:run -Dspring-boot.run.profiles=$(SPRING_PROFILE); \
 	else \
+		echo "$(YELLOW)[WARN]$(NC) No .env found at $(ENV_FILE) — run 'make setup' first"; \
 		cd $(API_DIR) && ./mvnw spring-boot:run -Dspring-boot.run.profiles=$(SPRING_PROFILE); \
 	fi
 
@@ -68,18 +83,18 @@ run-frontend: ## Run Frontend dev server
 
 run-data: ## Run DataAcquisition service
 	@echo "$(BLUE)[INFO]$(NC) Running DataAcquisition on port $(DATA_PORT)..."
-	@cd $(DATA_DIR) && \
+	@if [ -f "$(DATA_DIR)/.env" ]; then \
+		echo "$(BLUE)[INFO]$(NC) Loading environment from $(DATA_DIR)/.env"; \
+		set -a && . $(DATA_DIR)/.env && set +a; \
+	else \
+		echo "$(YELLOW)[WARN]$(NC) No .env found at $(DATA_DIR)/.env — run 'make setup' first"; \
+	fi && \
+	cd $(DATA_DIR) && \
 		. $(PYTHON_VENV_DIR)/bin/activate && \
 		uvicorn src.api:app $(UVICORN_RELOAD) --host 0.0.0.0 --port $(DATA_PORT)
 
 run-all: ## Run all services concurrently (use Ctrl+C to stop)
-	@echo "$(BLUE)[INFO]$(NC) Starting all services..."
-	@echo "$(YELLOW)[WARN]$(NC) Press Ctrl+C to stop all services"
-	@trap 'jobs -p | xargs -r kill 2>/dev/null; sleep 1; jobs -p | xargs -r kill -9 2>/dev/null; exit 0' INT TERM; \
-		$(MAKE) run-api & \
-		$(MAKE) run-frontend & \
-		$(MAKE) run-data & \
-		wait
+	@./builder run-all
 
 ##@ Test Commands
 
@@ -112,7 +127,7 @@ test-data: ## Run DataAcquisition tests
 	@echo "$(BLUE)[INFO]$(NC) Running DataAcquisition tests..."
 	@if [ ! -f "$(DATA_DIR)/$(PYTHON_VENV_DIR)/bin/activate" ]; then \
 		echo "$(YELLOW)[WARN]$(NC) Python virtual environment not properly set up."; \
-		echo "$(YELLOW)[WARN]$(NC) Run 'make build-data' first (requires: sudo apt install python3.12-venv)"; \
+		echo "$(YELLOW)[WARN]$(NC) Run 'make build-data' first"; \
 		echo "$(YELLOW)[WARN]$(NC) Skipping DataAcquisition tests."; \
 	else \
 		cd $(DATA_DIR) && \
@@ -163,35 +178,13 @@ install: ## Install dependencies for all services
 ##@ Utility Commands
 
 status: ## Show running services
-	@echo "$(BLUE)[INFO]$(NC) Checking TradingSandbox service status..."
-	@echo "\n$(BLUE)API (Spring Boot):$(NC)"
-	@pgrep -f "spring-boot:run" > /dev/null && pgrep -fa "spring-boot:run" | head -1 || echo "  Not running"
-	@echo "\n$(BLUE)Frontend (Vite):$(NC)"
-	@pgrep -f "vite.*TradingSandbox-FrontEnd" > /dev/null && pgrep -fa "vite.*TradingSandbox-FrontEnd" | head -1 || echo "  Not running"
-	@echo "\n$(BLUE)DataAcquisition (uvicorn):$(NC)"
-	@pgrep -f "uvicorn.*DataAcquisition" > /dev/null && pgrep -fa "uvicorn.*DataAcquisition" | head -1 || echo "  Not running"
+	@./builder status
 
 stop: ## Stop all running services
-	@echo "$(YELLOW)[WARN]$(NC) Stopping TradingSandbox services..."
-	@echo "$(BLUE)[INFO]$(NC) Stopping API (Spring Boot)..."
-	@pkill -f "spring-boot:run" 2>/dev/null || true
-	@echo "$(BLUE)[INFO]$(NC) Stopping Frontend (Vite)..."
-	@pkill -f "vite.*TradingSandbox-FrontEnd" 2>/dev/null || true
-	@echo "$(BLUE)[INFO]$(NC) Stopping DataAcquisition (uvicorn)..."
-	@pkill -f "uvicorn.*DataAcquisition" 2>/dev/null || true
-	@sleep 1
-	@echo "$(GREEN)[SUCCESS]$(NC) TradingSandbox services stopped"
-
-logs-api: ## Show API logs
-	@cd $(API_DIR) && tail -f logs/spring.log 2>/dev/null || echo "No log file found"
+	@./builder stop
 
 config: ## Show current configuration
-	@echo "$(BLUE)Current Configuration:$(NC)"
-	@echo "API Port: $(API_PORT)"
-	@echo "Frontend Port: $(FRONTEND_PORT)"
-	@echo "Data Port: $(DATA_PORT)"
-	@echo "Database: $(DB_HOST):$(DB_PORT)/$(DB_NAME)"
-	@echo "Spring Profile: $(SPRING_PROFILE)"
+	@./builder config
 
 ##@ Help
 

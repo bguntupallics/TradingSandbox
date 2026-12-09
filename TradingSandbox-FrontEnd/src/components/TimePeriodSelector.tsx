@@ -6,6 +6,8 @@ const TIME_PERIODS: { label: string; period: TimePeriod }[] = [
     { label: '1W', period: '1W' },
     { label: '1M', period: '1M' },
     { label: '3M', period: '3M' },
+    { label: '6M', period: '6M' },
+    { label: '1Y', period: '1Y' },
 ];
 
 interface Props {

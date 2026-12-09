@@ -47,11 +47,18 @@
     --bg-panel-hover:#e8e8e8;
     --text-primary:   #222222;
     --text-secondary: #555555;
+    --text-light:     #111111;
     --input-bg:      #ffffff;
-    --input-border:  #cccccc;
+    --input-border:  #bbbbbb;
     --button-bg:     #e0e0e0;
     --button-hover:  #d4d4d4;
     --control-text:  #222222;
+    --accent-green:  #2e7d32;
+    --accent-green-hover: #256b28;
+    --accent-green-bg: rgba(46, 125, 50, 0.1);
+    --accent-red:    #c62828;
+    --accent-red-hover: #b71c1c;
+    --accent-red-bg: rgba(198, 40, 40, 0.08);
     --shadow-sm:     0 1px 3px rgba(0,0,0,0.06), 0 1px 2px rgba(0,0,0,0.04);
     --shadow-md:     0 4px 12px rgba(0,0,0,0.08);
     --shadow-lg:     0 8px 24px rgba(0,0,0,0.1);
@@ -1017,6 +1024,11 @@ button:disabled {
     padding: 0.75rem;
     font-weight: 600;
     border-radius: var(--radius-sm);
+    background-color: var(--accent-green);
+    color: #fff;
+}
+.auth-form button[type="submit"]:hover:not(:disabled) {
+    background-color: var(--accent-green-hover);
 }
 
 .auth-footer {
@@ -1110,5 +1122,241 @@ button:disabled {
 .account-actions {
     display: flex;
     justify-content: center;
+    gap: 0.75rem;
     margin-top: 1.5rem;
+}
+
+/*--------------------------------------------------------------
+15. Notification Badge
+--------------------------------------------------------------*/
+.notification-nav-item {
+    position: relative;
+}
+
+.notification-badge {
+    position: absolute;
+    top: 0;
+    right: 0;
+    background-color: var(--accent-red);
+    color: #fff;
+    font-size: 0.65rem;
+    font-weight: 700;
+    min-width: 16px;
+    height: 16px;
+    line-height: 16px;
+    text-align: center;
+    border-radius: 8px;
+    padding: 0 4px;
+    transform: translate(40%, -30%);
+}
+
+/*--------------------------------------------------------------
+16. Pending Orders
+--------------------------------------------------------------*/
+.pending-orders-list {
+    display: flex;
+    flex-direction: column;
+}
+
+.pending-order-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 0.6rem 0;
+    border-bottom: 1px solid var(--input-border);
+    font-size: 0.9rem;
+}
+.pending-order-row:last-child { border-bottom: none; }
+
+.pending-order-left {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.pending-order-right {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.cancel-order-btn {
+    background: none;
+    border: 1px solid var(--accent-red);
+    color: var(--accent-red);
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    padding: 0;
+    transition: background-color var(--transition);
+}
+.cancel-order-btn:hover {
+    background-color: var(--accent-red-bg);
+}
+
+/*--------------------------------------------------------------
+17. Watchlist
+--------------------------------------------------------------*/
+.watchlist-remove-btn {
+    background: none;
+    border: none;
+    cursor: pointer;
+    padding: 0.25rem;
+    border-radius: var(--radius-sm);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: opacity var(--transition);
+}
+.watchlist-remove-btn:hover {
+    opacity: 0.7;
+}
+
+/*--------------------------------------------------------------
+18. Trade Queued Banner
+--------------------------------------------------------------*/
+.trade-queued {
+    background-color: rgba(100, 149, 237, 0.12);
+    color: #6495ed;
+    border: 1px solid rgba(100, 149, 237, 0.25);
+    border-radius: var(--radius-sm);
+    padding: 0.75rem;
+    font-size: 0.9rem;
+    animation: fadeIn 0.3s ease-out;
+}
+.trade-queued p {
+    margin: 0.25rem 0;
+}
+
+/*--------------------------------------------------------------
+19. Modal
+--------------------------------------------------------------*/
+.modal-overlay {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background-color: rgba(0, 0, 0, 0.5);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 2000;
+    padding: 1rem;
+    animation: fadeIn 0.2s ease-out;
+}
+
+.modal-content {
+    background-color: var(--bg-panel);
+    border-radius: var(--radius-lg);
+    padding: 1.5rem;
+    max-width: 420px;
+    width: 100%;
+    box-shadow: var(--shadow-lg);
+}
+
+.modal-content h3 {
+    margin: 0 0 0.5rem 0;
+}
+
+/*--------------------------------------------------------------
+20. Mobile Responsive
+--------------------------------------------------------------*/
+@media (max-width: 768px) {
+    .navbar {
+        padding: 0 0.75rem;
+    }
+
+    .nav-label {
+        display: none;
+    }
+
+    .navbar-nav {
+        gap: 0.125rem;
+    }
+
+    .nav-item {
+        padding: 0.5rem;
+    }
+
+    .container {
+        padding: 1rem 0.75rem;
+    }
+
+    .portfolio-value {
+        font-size: 1.5rem;
+    }
+
+    .return-panel {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 0.5rem;
+    }
+
+    .return-panel .return-values {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 0.25rem;
+    }
+
+    .notification-badge {
+        transform: translate(50%, -40%);
+    }
+}
+
+@media (max-width: 480px) {
+    h1 {
+        font-size: 1.35rem;
+    }
+
+    h2 {
+        font-size: 1.1rem;
+    }
+
+    .portfolio-value {
+        font-size: 1.35rem;
+    }
+
+    .buying-power-amount {
+        font-size: 1.1rem;
+    }
+
+    .panel {
+        padding: 1rem;
+    }
+
+    .holding-row {
+        padding: 0.6rem 0.75rem;
+        margin: 0 -1rem;
+    }
+
+    .trade-panel h3 {
+        font-size: 1rem;
+    }
+
+    .time-period-selector {
+        gap: 0.25rem;
+    }
+
+    .period-btn {
+        padding: 0.35rem 0.75rem;
+        font-size: 0.775rem;
+    }
+
+    .auth-card {
+        padding: 1.5rem;
+    }
+
+    .account-actions {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .account-actions .btn {
+        text-align: center;
+    }
 }

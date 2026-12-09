@@ -65,7 +65,7 @@ public class AuthController {
     }
 
     @PostMapping(path = {"/login", "/login/"})
-    public ResponseEntity<?> login(@RequestBody LoginRequest dto, HttpServletResponse response) {
+    public ResponseEntity<?> login(@Valid @RequestBody LoginRequest dto, HttpServletResponse response) {
         try {
             // AuthenticationManager calls CustomUserDetailsService.loadUserByUsername(email)
             // which throws DisabledException if email is not verified
@@ -120,6 +120,39 @@ public class AuthController {
         try {
             userService.resendVerification(email);
             return ResponseEntity.ok(Map.of("message", "Verification email sent"));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+        }
+    }
+
+    @PostMapping("/forgot-password")
+    public ResponseEntity<?> forgotPassword(@RequestBody Map<String, String> body) {
+        String email = body.get("email");
+        if (email == null || email.isBlank()) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Email is required"));
+        }
+        try {
+            userService.requestPasswordReset(email);
+            return ResponseEntity.ok(Map.of("message", "If an account with that email exists, a reset token has been created. Check your notifications after logging in, or contact support."));
+        } catch (IllegalArgumentException e) {
+            // Don't reveal whether email exists
+            return ResponseEntity.ok(Map.of("message", "If an account with that email exists, a reset token has been created."));
+        }
+    }
+
+    @PostMapping("/reset-password")
+    public ResponseEntity<?> resetPassword(@RequestBody Map<String, String> body) {
+        String token = body.get("token");
+        String newPassword = body.get("newPassword");
+        if (token == null || token.isBlank() || newPassword == null || newPassword.isBlank()) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Token and new password are required"));
+        }
+        if (newPassword.length() < 8) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Password must be at least 8 characters"));
+        }
+        try {
+            userService.resetPassword(token, newPassword);
+            return ResponseEntity.ok(Map.of("message", "Password reset successful. You can now log in."));
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
         }

@@ -59,7 +59,7 @@ log_warn() {
     echo -e "${YELLOW}[WARN]${NC} $1"
 }
 
-# Load environment variables from .env file
+# Load environment variables from API .env file
 load_env() {
     if [ -f "$ENV_FILE" ]; then
         log_info "Loading environment from $ENV_FILE"
@@ -68,30 +68,44 @@ load_env() {
         set +a
     else
         log_warn ".env file not found at $ENV_FILE"
+        log_warn "Run './builder setup' to create environment files"
+    fi
+}
+
+# Load environment variables from DataAcquisition .env file
+load_data_env() {
+    local data_env="$DATA_DIR/.env"
+    if [ -f "$data_env" ]; then
+        log_info "Loading environment from $data_env"
+        set -a
+        source "$data_env"
+        set +a
+    else
+        log_warn "DataAcquisition .env not found at $data_env"
+        log_warn "Run './builder setup' to create environment files"
     fi
 }
 
 # Build commands
 build_api() {
     log_info "Building API (Maven)..."
-    cd "$API_DIR"
+    cd "$SCRIPT_DIR/$API_DIR"
     ./mvnw clean package ${MAVEN_OPTS:--DskipTests}
-    cd ..
+    cd "$SCRIPT_DIR"
     log_success "API build complete"
 }
 
 build_frontend() {
     log_info "Building Frontend (npm)..."
-    cd "$FRONTEND_DIR"
+    cd "$SCRIPT_DIR/$FRONTEND_DIR"
     npm install ${NPM_INSTALL_OPTS}
-    npm run build
-    cd ..
+    cd "$SCRIPT_DIR"
     log_success "Frontend build complete"
 }
 
 build_data() {
     log_info "Setting up DataAcquisition (Python)..."
-    cd "$DATA_DIR"
+    cd "$SCRIPT_DIR/$DATA_DIR"
 
     # Check if venv is properly set up
     if [ ! -f "$PYTHON_VENV_DIR/bin/activate" ]; then
@@ -104,26 +118,23 @@ build_data() {
             log_error "Failed to create virtual environment."
             log_error "You may need to install python3-venv:"
             log_error "  sudo apt install python3.12-venv"
-            cd ..
+            cd "$SCRIPT_DIR"
             return 1
         fi
     fi
 
     source "$PYTHON_VENV_DIR/bin/activate"
-    pip install -r requirements.txt
+    pip install -q -r requirements.txt
     deactivate
-    cd ..
+    cd "$SCRIPT_DIR"
     log_success "DataAcquisition setup complete"
 }
 
 build_all() {
     log_info "Building all services..."
     build_api
-    test_api
     build_frontend
-    test_frontend
     build_data
-    test_data
     log_success "All services built successfully!"
 }
 
@@ -152,19 +163,20 @@ wait_for_health() {
 run_api() {
     log_info "Running API on port $API_PORT..."
     load_env
-    cd "$API_DIR"
+    cd "$SCRIPT_DIR/$API_DIR"
     ./mvnw spring-boot:run -Dspring-boot.run.profiles="$SPRING_PROFILE"
 }
 
 run_frontend() {
     log_info "Running Frontend on port $FRONTEND_PORT..."
-    cd "$FRONTEND_DIR"
+    cd "$SCRIPT_DIR/$FRONTEND_DIR"
     npm run dev -- --host "$VITE_HOST" --port "$FRONTEND_PORT"
 }
 
 run_data() {
     log_info "Running DataAcquisition on port $DATA_PORT..."
-    cd "$DATA_DIR"
+    load_data_env
+    cd "$SCRIPT_DIR/$DATA_DIR"
     source "$PYTHON_VENV_DIR/bin/activate"
     uvicorn src.api:app $UVICORN_RELOAD --host 0.0.0.0 --port "$DATA_PORT"
 }
@@ -172,11 +184,54 @@ run_data() {
 run_all() {
     log_info "Starting all services..."
     load_env
+    load_data_env
+
+    # Check prerequisites
+    if [ ! -f "$SCRIPT_DIR/$DATA_DIR/$PYTHON_VENV_DIR/bin/activate" ]; then
+        log_error "DataAcquisition venv not found. Run './builder build' first."
+        exit 1
+    fi
+
+    if [ ! -f "$SCRIPT_DIR/$DATA_DIR/.env" ]; then
+        log_error "DataAcquisition .env not found. Run './builder setup' first."
+        exit 1
+    fi
+
+    if [ ! -f "$ENV_FILE" ]; then
+        log_error "API .env not found at $ENV_FILE. Run './builder setup' first."
+        exit 1
+    fi
+
+    # Ensure PostgreSQL is running
+    if ! lsof -ti:${DB_PORT:-5432} >/dev/null 2>&1; then
+        log_info "PostgreSQL not detected on port ${DB_PORT:-5432}, starting via Docker..."
+        if ! db_start; then
+            log_error "Failed to start PostgreSQL. Start Docker Desktop and try again, or start Postgres manually."
+            exit 1
+        fi
+    else
+        log_info "PostgreSQL already running on port ${DB_PORT:-5432}"
+    fi
 
     # Track PIDs for cleanup
     PIDS=()
 
-    # Function to cleanup on failure
+    # Cleanup function
+    cleanup() {
+        log_info "Stopping all services..."
+        for pid in "${PIDS[@]}"; do
+            kill -TERM "$pid" 2>/dev/null || true
+            pkill -TERM -P "$pid" 2>/dev/null || true
+        done
+        sleep 1
+        for pid in "${PIDS[@]}"; do
+            kill -9 "$pid" 2>/dev/null || true
+            pkill -9 -P "$pid" 2>/dev/null || true
+        done
+        log_success "All services stopped"
+        exit 0
+    }
+
     cleanup_on_failure() {
         log_error "Service failed to start. Stopping all services..."
         for pid in "${PIDS[@]}"; do
@@ -187,20 +242,14 @@ run_all() {
 
     # Start Data service in background
     log_info "Starting DataAcquisition..."
-    if [ ! -f "$DATA_DIR/$PYTHON_VENV_DIR/bin/activate" ]; then
-        log_error "DataAcquisition venv not found. Run './builder build-data' first."
-        cleanup_on_failure
-    fi
-
-    cd "$DATA_DIR"
+    cd "$SCRIPT_DIR/$DATA_DIR"
     source "$PYTHON_VENV_DIR/bin/activate"
     uvicorn src.api:app $UVICORN_RELOAD --host 0.0.0.0 --port "$DATA_PORT" &
     DATA_PID=$!
     PIDS+=($DATA_PID)
     deactivate
-    cd ..
+    cd "$SCRIPT_DIR"
 
-    # Check if Data service process started
     sleep 1
     if ! kill -0 "$DATA_PID" 2>/dev/null; then
         log_error "DataAcquisition failed to start"
@@ -208,20 +257,18 @@ run_all() {
     fi
     log_info "DataAcquisition process started (PID: $DATA_PID)"
 
-    # Wait for Data API to be ready
     if ! wait_for_health "http://localhost:$DATA_PORT/health" "DataAcquisition" 30; then
         cleanup_on_failure
     fi
 
     # Start API in background
     log_info "Starting API..."
-    cd "$API_DIR"
-    ./mvnw spring-boot:run &
+    cd "$SCRIPT_DIR/$API_DIR"
+    ./mvnw spring-boot:run -Dspring-boot.run.profiles="$SPRING_PROFILE" &
     API_PID=$!
     PIDS+=($API_PID)
-    cd ..
+    cd "$SCRIPT_DIR"
 
-    # Check if API process started
     sleep 1
     if ! kill -0 "$API_PID" 2>/dev/null; then
         log_error "API failed to start"
@@ -229,20 +276,18 @@ run_all() {
     fi
     log_info "API process started (PID: $API_PID)"
 
-    # Wait for Spring Boot API to be ready
     if ! wait_for_health "http://localhost:$API_PORT/actuator/health" "API" 60; then
         cleanup_on_failure
     fi
 
     # Start Frontend
     log_info "Starting Frontend..."
-    cd "$FRONTEND_DIR"
-    npm run dev &
+    cd "$SCRIPT_DIR/$FRONTEND_DIR"
+    npm run dev -- --host "$VITE_HOST" --port "$FRONTEND_PORT" &
     FRONTEND_PID=$!
     PIDS+=($FRONTEND_PID)
-    cd ..
+    cd "$SCRIPT_DIR"
 
-    # Check if Frontend started
     sleep 2
     if ! kill -0 "$FRONTEND_PID" 2>/dev/null; then
         log_error "Frontend failed to start"
@@ -250,66 +295,217 @@ run_all() {
     fi
     log_success "Frontend started (PID: $FRONTEND_PID)"
 
+    echo ""
     log_success "All services started successfully!"
+    echo ""
+    echo -e "  ${GREEN}Frontend:${NC}        http://localhost:$FRONTEND_PORT"
+    echo -e "  ${GREEN}API:${NC}             http://localhost:$API_PORT"
+    echo -e "  ${GREEN}DataAcquisition:${NC} http://localhost:$DATA_PORT"
+    echo -e "  ${GREEN}FastAPI Docs:${NC}    http://localhost:$DATA_PORT/docs"
+    echo ""
     log_warn "Press Ctrl+C to stop all services"
 
-    # Cleanup function for trap - kill all child processes
-    cleanup() {
-        log_info "Stopping all services..."
-        for pid in "${PIDS[@]}"; do
-            kill -TERM "$pid" 2>/dev/null || true
-            # Also kill any children spawned by each process
-            pkill -TERM -P "$pid" 2>/dev/null || true
-        done
-        sleep 1
-        # Force kill anything still running
-        for pid in "${PIDS[@]}"; do
-            kill -9 "$pid" 2>/dev/null || true
-            pkill -9 -P "$pid" 2>/dev/null || true
-        done
-        log_success "All services stopped"
-        exit 0
-    }
-
-    # Wait for interrupt
     trap cleanup INT TERM
     wait
+}
+
+# Database commands
+db_start() {
+    log_info "Starting PostgreSQL via Docker..."
+
+    # Check if Docker daemon is accessible
+    if ! docker info >/dev/null 2>&1; then
+        log_error "Cannot connect to Docker daemon."
+        log_error "Please start Docker Desktop first, then try again."
+        return 1
+    fi
+
+    if docker ps --format '{{.Names}}' | grep -q "^tradingsandbox-postgres$"; then
+        log_info "PostgreSQL container already running"
+        return 0
+    fi
+
+    if docker ps -a --format '{{.Names}}' | grep -q "^tradingsandbox-postgres$"; then
+        log_info "Starting existing container..."
+        docker start tradingsandbox-postgres
+    else
+        log_info "Creating new PostgreSQL container..."
+        docker run -d \
+            --name tradingsandbox-postgres \
+            -e POSTGRES_DB=${DB_NAME:-tradingsandbox} \
+            -e POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-postgres} \
+            -p ${DB_PORT:-5432}:5432 \
+            -v tradingsandbox-pgdata:/var/lib/postgresql/data \
+            postgres:15-alpine
+    fi
+
+    # Wait for PostgreSQL to be ready
+    log_info "Waiting for PostgreSQL to accept connections..."
+    local attempt=0
+    while [ $attempt -lt 30 ]; do
+        if docker exec tradingsandbox-postgres pg_isready -U postgres >/dev/null 2>&1; then
+            log_success "PostgreSQL is ready on port ${DB_PORT:-5432}"
+            return 0
+        fi
+        sleep 1
+        attempt=$((attempt + 1))
+    done
+
+    log_error "PostgreSQL failed to become ready"
+    return 1
+}
+
+db_stop() {
+    log_info "Stopping PostgreSQL container..."
+    docker stop tradingsandbox-postgres 2>/dev/null || true
+    log_success "PostgreSQL stopped"
+}
+
+db_reset() {
+    log_warn "This will delete ALL data in the database!"
+    read -p "Are you sure? (y/N) " confirm
+    if [ "$confirm" = "y" ] || [ "$confirm" = "Y" ]; then
+        docker stop tradingsandbox-postgres 2>/dev/null || true
+        docker rm tradingsandbox-postgres 2>/dev/null || true
+        docker volume rm tradingsandbox-pgdata 2>/dev/null || true
+        log_success "Database reset. Run './builder db-start' to recreate."
+    else
+        log_info "Cancelled"
+    fi
+}
+
+# Setup command — creates env files and checks prerequisites
+setup() {
+    log_info "Setting up TradingSandbox development environment..."
+    echo ""
+
+    # Check prerequisites
+    local missing=0
+
+    echo -e "${BLUE}Checking prerequisites...${NC}"
+
+    if command -v java &>/dev/null; then
+        log_success "Java: $(java -version 2>&1 | head -1)"
+    else
+        log_error "Java not found (need JDK 17+)"
+        missing=1
+    fi
+
+    if command -v node &>/dev/null; then
+        log_success "Node.js: $(node --version)"
+    else
+        log_error "Node.js not found (need 18+)"
+        missing=1
+    fi
+
+    if command -v python3 &>/dev/null; then
+        log_success "Python: $(python3 --version)"
+    else
+        log_error "Python3 not found"
+        missing=1
+    fi
+
+    if command -v docker &>/dev/null; then
+        log_success "Docker: $(docker --version | cut -d' ' -f3)"
+    else
+        log_warn "Docker not found — you'll need to run PostgreSQL another way"
+    fi
+
+    echo ""
+
+    # Check/create API .env
+    if [ -f "$ENV_FILE" ]; then
+        log_info "API .env already exists at $ENV_FILE"
+    else
+        log_info "Creating API .env from template..."
+        cp "$SCRIPT_DIR/.env.example" "$ENV_FILE"
+        log_success "Created $ENV_FILE — edit it with your settings"
+    fi
+
+    # Check/create DataAcquisition .env
+    local data_env="$SCRIPT_DIR/$DATA_DIR/.env"
+    if [ -f "$data_env" ]; then
+        log_info "DataAcquisition .env already exists"
+
+        # Check if Alpaca keys are set
+        if grep -q "YOUR_ALPACA_KEY_HERE" "$data_env" 2>/dev/null; then
+            log_warn "Alpaca API keys not set in $data_env"
+            log_warn "Get your keys from: https://app.alpaca.markets/paper/dashboard/overview"
+            log_warn "Then edit: $data_env"
+        fi
+    else
+        log_warn "DataAcquisition .env not found at $data_env"
+        log_warn "Create it with ALPACA_API_KEY, ALPACA_API_SECRET, and ACCESS_KEY_HASH"
+    fi
+
+    # Check/create Frontend .env
+    local frontend_env="$SCRIPT_DIR/$FRONTEND_DIR/.env"
+    if [ -f "$frontend_env" ]; then
+        log_info "Frontend .env already exists"
+    else
+        log_info "Creating Frontend .env..."
+        echo "VITE_API_BASE=http://localhost:$API_PORT" > "$frontend_env"
+        log_success "Created $frontend_env"
+    fi
+
+    echo ""
+
+    if [ $missing -eq 0 ]; then
+        log_success "Prerequisites look good!"
+        echo ""
+        echo -e "${BLUE}Next steps:${NC}"
+        echo "  1. Add your Alpaca API keys to $data_env"
+        echo "     Get keys: https://app.alpaca.markets/paper/dashboard/overview"
+        echo ""
+        echo "  2. Start PostgreSQL:"
+        echo "     ./builder db-start"
+        echo ""
+        echo "  3. Build all services:"
+        echo "     ./builder build"
+        echo ""
+        echo "  4. Run everything:"
+        echo "     ./builder run-all"
+        echo ""
+        echo "  5. Open http://localhost:$FRONTEND_PORT"
+    else
+        log_error "Some prerequisites are missing — install them first"
+    fi
 }
 
 # Test commands
 test_api() {
     log_info "Running API tests..."
     load_env
-    cd "$API_DIR"
+    cd "$SCRIPT_DIR/$API_DIR"
     ./mvnw test
-    cd ..
+    cd "$SCRIPT_DIR"
     log_success "API tests complete"
 }
 
 test_frontend() {
     log_info "Running Frontend tests..."
-    cd "$FRONTEND_DIR"
+    cd "$SCRIPT_DIR/$FRONTEND_DIR"
     npx vitest run
     log_info "Running Frontend linter..."
     npm run lint
-    cd ..
+    cd "$SCRIPT_DIR"
     log_success "Frontend tests and lint complete"
 }
 
 test_data() {
     log_info "Running DataAcquisition tests..."
-    cd "$DATA_DIR"
+    cd "$SCRIPT_DIR/$DATA_DIR"
     if [ ! -f "$PYTHON_VENV_DIR/bin/activate" ]; then
         log_warn "Python virtual environment not properly set up."
-        log_warn "Run './builder build-data' first (requires: sudo apt install python3.12-venv)"
+        log_warn "Run './builder build-data' first"
         log_warn "Skipping DataAcquisition tests."
-        cd ..
+        cd "$SCRIPT_DIR"
         return 0
     fi
     source "$PYTHON_VENV_DIR/bin/activate"
     pytest
     deactivate
-    cd ..
+    cd "$SCRIPT_DIR"
     log_success "DataAcquisition tests complete"
 }
 
@@ -324,26 +520,26 @@ test_all() {
 # Clean commands
 clean_api() {
     log_info "Cleaning API..."
-    cd "$API_DIR"
+    cd "$SCRIPT_DIR/$API_DIR"
     ./mvnw clean
-    cd ..
+    cd "$SCRIPT_DIR"
     log_success "API cleaned"
 }
 
 clean_frontend() {
     log_info "Cleaning Frontend..."
-    cd "$FRONTEND_DIR"
+    cd "$SCRIPT_DIR/$FRONTEND_DIR"
     rm -rf dist node_modules
-    cd ..
+    cd "$SCRIPT_DIR"
     log_success "Frontend cleaned"
 }
 
 clean_data() {
     log_info "Cleaning DataAcquisition..."
-    cd "$DATA_DIR"
+    cd "$SCRIPT_DIR/$DATA_DIR"
     rm -rf "$PYTHON_VENV_DIR" __pycache__ .pytest_cache
     find . -type d -name "__pycache__" -exec rm -rf {} + 2>/dev/null || true
-    cd ..
+    cd "$SCRIPT_DIR"
     log_success "DataAcquisition cleaned"
 }
 
@@ -362,11 +558,17 @@ TradingSandbox Builder
 
 Usage: ./builder <command>
 
+SETUP:
+  setup              Check prerequisites and create env files
+  db-start           Start PostgreSQL via Docker
+  db-stop            Stop PostgreSQL container
+  db-reset           Delete all database data (destructive!)
+
 BUILD COMMANDS:
-  build              Build all services
+  build              Build all services (no tests)
   build-api          Build API only
-  build-frontend     Build Frontend only
-  build-data         Setup DataAcquisition only
+  build-frontend     Build Frontend only (npm install)
+  build-data         Setup DataAcquisition venv + deps
 
 RUN COMMANDS:
   run-api            Run API service
@@ -392,14 +594,33 @@ OTHER COMMANDS:
   status             Show running services
   stop               Stop all running services
 
-CONFIGURATION:
-  Edit bb.config to customize ports, URLs, and build settings
+QUICK START:
+  ./builder setup        # Check prereqs, create .env files
+  # Edit DataAcquisition/.env with your Alpaca keys
+  ./builder db-start     # Start PostgreSQL
+  ./builder build        # Build everything
+  ./builder run-all      # Run all services
+  # Open http://localhost:5173
 
 EOF
 }
 
 # Main command dispatcher
 case "$1" in
+    # Setup commands
+    setup)
+        setup
+        ;;
+    db-start|db)
+        db_start
+        ;;
+    db-stop)
+        db_stop
+        ;;
+    db-reset)
+        db_reset
+        ;;
+
     # Build commands
     build)
         build_all
@@ -464,6 +685,9 @@ case "$1" in
         echo "Data Port: $DATA_PORT"
         echo "Database: $DB_HOST:$DB_PORT/$DB_NAME"
         echo "Spring Profile: $SPRING_PROFILE"
+        echo "API Env File: $ENV_FILE"
+        echo "Data Env File: $DATA_DIR/.env"
+        echo "Frontend Env File: $FRONTEND_DIR/.env"
         echo ""
         echo "Edit bb.config to change these settings"
         ;;
@@ -471,29 +695,42 @@ case "$1" in
     status)
         log_info "Checking TradingSandbox service status..."
 
+        echo ""
+        echo -e "${BLUE}PostgreSQL:${NC}"
+        if docker ps --format '{{.Names}}' 2>/dev/null | grep -q "^tradingsandbox-postgres$"; then
+            echo "  Running (Docker container: tradingsandbox-postgres)"
+        elif lsof -ti:${DB_PORT:-5432} >/dev/null 2>&1; then
+            echo "  Running on port ${DB_PORT:-5432} (native/other)"
+        else
+            echo "  Not running"
+        fi
+
         echo -e "\n${BLUE}API (Spring Boot):${NC}"
         if lsof -ti:${API_PORT:-8080} >/dev/null 2>&1; then
-            echo "  ✓ Running on port ${API_PORT:-8080}"
-            pgrep -fa "spring-boot:run" | head -1 | awk '{print "  PID:", $1}'
+            echo "  Running on port ${API_PORT:-8080}"
         else
             echo "  Not running"
         fi
 
         echo -e "\n${BLUE}Frontend (Vite):${NC}"
         if lsof -ti:${FRONTEND_PORT:-5173} >/dev/null 2>&1; then
-            echo "  ✓ Running on port ${FRONTEND_PORT:-5173}"
-            pgrep -f "vite" | head -1 | awk '{print "  PID:", $1}'
+            echo "  Running on port ${FRONTEND_PORT:-5173}"
         else
             echo "  Not running"
         fi
 
         echo -e "\n${BLUE}DataAcquisition (uvicorn):${NC}"
         if lsof -ti:${DATA_PORT:-8000} >/dev/null 2>&1; then
-            echo "  ✓ Running on port ${DATA_PORT:-8000}"
-            pgrep -f "uvicorn" | head -1 | awk '{print "  PID:", $1}'
+            echo "  Running on port ${DATA_PORT:-8000}"
         else
             echo "  Not running"
         fi
+
+        echo ""
+        echo -e "${BLUE}Environment files:${NC}"
+        [ -f "$ENV_FILE" ] && echo "  $ENV_FILE" || echo "  $ENV_FILE (MISSING)"
+        [ -f "$DATA_DIR/.env" ] && echo "  $DATA_DIR/.env" || echo "  $DATA_DIR/.env (MISSING)"
+        [ -f "$FRONTEND_DIR/.env" ] && echo "  $FRONTEND_DIR/.env" || echo "  $FRONTEND_DIR/.env (MISSING)"
         ;;
 
     stop)
@@ -509,16 +746,13 @@ case "$1" in
             while [ $attempt -le $max_attempts ]; do
                 if lsof -ti:$port >/dev/null 2>&1; then
                     if [ $attempt -eq 1 ]; then
-                        # First attempt: graceful SIGTERM
                         lsof -ti:$port 2>/dev/null | xargs -r kill 2>/dev/null || true
                         sleep 0.5
                     else
-                        # Subsequent attempts: forceful SIGKILL
                         lsof -ti:$port 2>/dev/null | xargs -r kill -9 2>/dev/null || true
                         sleep 0.5
                     fi
 
-                    # Check if port is now free
                     if ! lsof -ti:$port >/dev/null 2>&1; then
                         return 0
                     fi
@@ -528,7 +762,6 @@ case "$1" in
                 fi
             done
 
-            # Final check and warning
             if lsof -ti:$port >/dev/null 2>&1; then
                 log_error "$service_name still running on port $port after $max_attempts attempts"
                 return 1
@@ -536,25 +769,21 @@ case "$1" in
             return 0
         }
 
-        # Kill API (Spring Boot)
         log_info "Stopping API (Spring Boot)..."
         pkill -9 -f "spring-boot:run" 2>/dev/null || true
         pkill -9 -f "TradingSandboxAPI" 2>/dev/null || true
         kill_port ${API_PORT:-8080} "API"
 
-        # Kill Frontend (Vite)
         log_info "Stopping Frontend (Vite)..."
         pkill -9 -f "vite" 2>/dev/null || true
         pkill -9 -f "node.*TradingSandbox-FrontEnd" 2>/dev/null || true
         kill_port ${FRONTEND_PORT:-5173} "Frontend"
 
-        # Kill DataAcquisition (uvicorn)
         log_info "Stopping DataAcquisition (uvicorn)..."
         pkill -9 -f "uvicorn" 2>/dev/null || true
         pkill -9 -f "python.*DataAcquisition" 2>/dev/null || true
         kill_port ${DATA_PORT:-8000} "DataAcquisition"
 
-        # Verify all ports are free
         ALL_STOPPED=true
         for port in ${API_PORT:-8080} ${FRONTEND_PORT:-5173} ${DATA_PORT:-8000}; do
             if lsof -ti:$port >/dev/null 2>&1; then

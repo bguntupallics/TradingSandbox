@@ -14,7 +14,7 @@ import java.time.LocalDateTime;
 public class Trade {
 
     @Getter
-    @Id @GeneratedValue
+    @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
     @Getter @Setter

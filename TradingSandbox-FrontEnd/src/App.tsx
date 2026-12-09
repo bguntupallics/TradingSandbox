@@ -7,6 +7,11 @@ import Dashboard from './pages/Dashboard';
 import {LoggedInLayout} from "./components/LoggedInLayout.tsx";
 import SearchPage from "./pages/SearchPage.tsx";
 import AccountPage from "./pages/AccountPage.tsx";
+import StockDetailPage from "./pages/StockDetailPage.tsx";
+import NotificationsPage from "./pages/NotificationsPage.tsx";
+import ForgotPasswordPage from "./pages/ForgotPasswordPage.tsx";
+import ResetPasswordPage from "./pages/ResetPasswordPage.tsx";
+import NotFoundPage from "./pages/NotFoundPage.tsx";
 
 export default function App() {
     return (
@@ -14,6 +19,8 @@ export default function App() {
             <Route path="/" element={<HomeRedirect />} />
             <Route path="/login" element={<Login />} />
             <Route path="/register" element={<Register />} />
+            <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+            <Route path="/reset-password" element={<ResetPasswordPage />} />
             <Route
                 path="/dashboard"
                 element={
@@ -24,23 +31,35 @@ export default function App() {
                     </RequireAuth>
                 }
             />
-            <Route path="/search"    element={
+            <Route path="/search" element={
                 <RequireAuth>
                     <LoggedInLayout>
                         <SearchPage />
                     </LoggedInLayout>
                 </RequireAuth>
             } />
-            <Route path="/account"    element={
+            <Route path="/stock/:symbol" element={
+                <RequireAuth>
+                    <LoggedInLayout>
+                        <StockDetailPage />
+                    </LoggedInLayout>
+                </RequireAuth>
+            } />
+            <Route path="/notifications" element={
+                <RequireAuth>
+                    <LoggedInLayout>
+                        <NotificationsPage />
+                    </LoggedInLayout>
+                </RequireAuth>
+            } />
+            <Route path="/account" element={
                 <RequireAuth>
                     <LoggedInLayout>
                         <AccountPage />
                     </LoggedInLayout>
                 </RequireAuth>
             } />
-            <Route path="*" element={
-                <div>404: Not Found</div>
-            } />
+            <Route path="*" element={<NotFoundPage />} />
         </Routes>
     );
 }

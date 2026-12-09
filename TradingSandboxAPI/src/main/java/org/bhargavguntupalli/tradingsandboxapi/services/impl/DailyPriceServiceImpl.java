@@ -199,8 +199,19 @@ public class DailyPriceServiceImpl implements DailyPriceService {
         }
     }
 
+    // Market status cache (60-second TTL)
+    private volatile MarketStatusDto cachedMarketStatus;
+    private volatile long marketStatusCacheTime;
+    private static final long MARKET_STATUS_CACHE_MS = 5_000;
+
     @Override
     public MarketStatusDto fetchMarketStatus() {
+        long now = System.currentTimeMillis();
+        MarketStatusDto cached = cachedMarketStatus;
+        if (cached != null && (now - marketStatusCacheTime) < MARKET_STATUS_CACHE_MS) {
+            return cached;
+        }
+
         String url = String.format("%s/market-status", fastApiBaseUrl);
 
         HttpHeaders headers = new HttpHeaders();
@@ -213,7 +224,9 @@ public class DailyPriceServiceImpl implements DailyPriceService {
             throw new RuntimeException("Failed to fetch market status: HTTP " + resp.getStatusCode());
         }
 
-        return resp.getBody();
+        cachedMarketStatus = resp.getBody();
+        marketStatusCacheTime = now;
+        return cachedMarketStatus;
     }
 
     @Override
@@ -293,6 +306,29 @@ public class DailyPriceServiceImpl implements DailyPriceService {
             return resp.getBody() != null ? resp.getBody() : new StockSearchResultDto(Collections.emptyList());
         } catch (Exception e) {
             return new StockSearchResultDto(Collections.emptyList());
+        }
+    }
+
+    @Override
+    public CompanyInfoDto getCompanyInfo(String symbol) {
+        if (symbol == null || symbol.trim().isEmpty()) {
+            throw new IllegalArgumentException("Symbol cannot be empty");
+        }
+
+        String url = String.format("%s/company-info/%s", fastApiBaseUrl, symbol.trim().toUpperCase());
+
+        HttpHeaders headers = new HttpHeaders();
+        headers.set("X-ACCESS-KEY", fastApiAccessKey);
+        HttpEntity<Void> entity = new HttpEntity<>(headers);
+
+        try {
+            ResponseEntity<CompanyInfoDto> resp = rest.exchange(
+                    url, HttpMethod.GET, entity, CompanyInfoDto.class);
+            return resp.getBody();
+        } catch (HttpClientErrorException.NotFound e) {
+            throw new IllegalArgumentException("Company info not available for " + symbol.toUpperCase());
+        } catch (Exception e) {
+            throw new RuntimeException("Failed to fetch company info for " + symbol);
         }
     }
 

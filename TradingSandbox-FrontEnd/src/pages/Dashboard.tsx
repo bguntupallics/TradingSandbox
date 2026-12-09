@@ -1,24 +1,72 @@
 import { useState, useEffect } from 'react';
-import { fetchPortfolio, fetchTradeHistory } from '../services/api';
-import type { PortfolioData, TradeHistoryItem } from '../services/api';
+import {
+    fetchPortfolio,
+    fetchTradeHistory,
+    fetchPendingOrders,
+    cancelPendingOrder,
+    fetchWatchlist,
+    addToWatchlist,
+    removeFromWatchlist,
+    fetchPortfolioHistory,
+} from '../services/api';
+import type {
+    PortfolioData,
+    TradeHistoryItem,
+    PendingOrder,
+    WatchlistItem,
+    PortfolioSnapshot,
+} from '../services/api';
+import type { TimePeriod } from '../services/api';
 import { useNavigate } from 'react-router-dom';
+import { Star, X } from 'lucide-react';
+import { useToast } from '../contexts/ToastContext';
+import {
+    AreaChart,
+    Area,
+    XAxis,
+    YAxis,
+    Tooltip,
+    ResponsiveContainer,
+} from 'recharts';
 import '../styles/global.css';
+
+type HistoryPeriod = '1W' | '1M' | '3M' | '6M' | '1Y' | 'ALL';
+
+const HISTORY_DAYS: Record<HistoryPeriod, number> = {
+    '1W': 7,
+    '1M': 30,
+    '3M': 90,
+    '6M': 180,
+    '1Y': 365,
+    'ALL': 9999,
+};
 
 export default function Dashboard() {
     const [portfolio, setPortfolio] = useState<PortfolioData | null>(null);
     const [trades, setTrades] = useState<TradeHistoryItem[]>([]);
+    const [pendingOrders, setPendingOrders] = useState<PendingOrder[]>([]);
+    const [watchlist, setWatchlist] = useState<WatchlistItem[]>([]);
+    const [portfolioHistory, setPortfolioHistory] = useState<PortfolioSnapshot[]>([]);
+    const [historyPeriod, setHistoryPeriod] = useState<HistoryPeriod>('1M');
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const navigate = useNavigate();
+    const { showToast } = useToast();
 
     useEffect(() => {
         Promise.all([
             fetchPortfolio(),
             fetchTradeHistory(),
+            fetchPendingOrders(),
+            fetchWatchlist(),
+            fetchPortfolioHistory(HISTORY_DAYS[historyPeriod]),
         ])
-            .then(([portfolioData, tradeData]) => {
+            .then(([portfolioData, tradeData, orders, watchlistData, history]) => {
                 setPortfolio(portfolioData);
                 setTrades(tradeData);
+                setPendingOrders(orders);
+                setWatchlist(watchlistData);
+                setPortfolioHistory(history);
                 setError(null);
             })
             .catch(err => {
@@ -26,6 +74,33 @@ export default function Dashboard() {
             })
             .finally(() => setLoading(false));
     }, []);
+
+    // Refetch history when period changes
+    useEffect(() => {
+        if (loading) return;
+        fetchPortfolioHistory(HISTORY_DAYS[historyPeriod])
+            .then(setPortfolioHistory)
+            .catch(() => {});
+    }, [historyPeriod]);
+
+    const handleCancelOrder = async (orderId: number) => {
+        try {
+            await cancelPendingOrder(orderId);
+            setPendingOrders(prev => prev.filter(o => o.id !== orderId));
+            showToast('Order cancelled', 'success');
+        } catch (err) {
+            showToast((err as Error).message, 'error');
+        }
+    };
+
+    const handleRemoveFromWatchlist = async (sym: string) => {
+        try {
+            await removeFromWatchlist(sym);
+            setWatchlist(prev => prev.filter(w => w.symbol !== sym));
+        } catch {
+            // Silently fail
+        }
+    };
 
     if (loading) {
         return (
@@ -62,6 +137,20 @@ export default function Dashboard() {
         return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
     };
 
+    // Portfolio chart data — always show chart, flat line if no history
+    const chartData = portfolioHistory.length > 0
+        ? portfolioHistory.map(s => ({
+            date: new Date(s.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
+            value: s.totalValue,
+        }))
+        : [
+            { date: 'Start', value: portfolio.totalPortfolioValue },
+            { date: 'Now', value: portfolio.totalPortfolioValue },
+        ];
+    const chartPositive = chartData.length >= 2
+        ? chartData[chartData.length - 1].value >= chartData[0].value
+        : true;
+
     return (
         <div className="container dashboard fade-in">
             <h1>Dashboard</h1>
@@ -79,6 +168,65 @@ export default function Dashboard() {
                 )}
             </div>
 
+            {/* Portfolio History Chart */}
+            <div className="panel mt-1">
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
+                        <h3 style={{ margin: 0 }}>Portfolio History</h3>
+                        <div className="time-period-selector" style={{ margin: 0 }}>
+                            {(['1W', '1M', '3M', 'ALL'] as HistoryPeriod[]).map(p => (
+                                <button
+                                    key={p}
+                                    className={`period-btn ${historyPeriod === p ? 'active' : ''}`}
+                                    onClick={() => setHistoryPeriod(p)}
+                                >
+                                    {p}
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+                    <ResponsiveContainer width="100%" height={200}>
+                        <AreaChart data={chartData} margin={{ top: 5, right: 10, bottom: 5, left: 10 }}>
+                            <defs>
+                                <linearGradient id="portfolioGradient" x1="0" y1="0" x2="0" y2="1">
+                                    <stop offset="5%" stopColor={chartPositive ? '#4caf50' : '#f44336'} stopOpacity={0.3} />
+                                    <stop offset="95%" stopColor={chartPositive ? '#4caf50' : '#f44336'} stopOpacity={0} />
+                                </linearGradient>
+                            </defs>
+                            <XAxis
+                                dataKey="date"
+                                tick={{ fill: 'var(--text-secondary)', fontSize: 11 }}
+                                axisLine={false}
+                                tickLine={false}
+                                interval={Math.max(0, Math.ceil(chartData.length / 5) - 1)}
+                            />
+                            <YAxis
+                                tick={{ fill: 'var(--text-secondary)', fontSize: 11 }}
+                                axisLine={false}
+                                tickLine={false}
+                                width={65}
+                                tickFormatter={(v: number) => `$${(v / 1000).toFixed(0)}k`}
+                                domain={['auto', 'auto']}
+                            />
+                            <Tooltip
+                                contentStyle={{
+                                    backgroundColor: 'var(--bg-panel)',
+                                    border: '1px solid var(--input-border)',
+                                    borderRadius: '0.5rem',
+                                    fontSize: '0.85rem',
+                                }}
+                                formatter={(value: number) => [`$${value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, 'Value']}
+                            />
+                            <Area
+                                type="monotone"
+                                dataKey="value"
+                                stroke={chartPositive ? '#4caf50' : '#f44336'}
+                                strokeWidth={2}
+                                fill="url(#portfolioGradient)"
+                            />
+                        </AreaChart>
+                    </ResponsiveContainer>
+                </div>
+
             {/* Buying Power */}
             <div className="panel mt-1">
                 <div className="buying-power-row">
@@ -86,6 +234,40 @@ export default function Dashboard() {
                     <span className="buying-power-amount">{formatCurrency(portfolio.cashBalance)}</span>
                 </div>
             </div>
+
+            {/* Pending Orders */}
+            {pendingOrders.length > 0 && (
+                <div className="panel mt-1">
+                    <h3>Pending Orders</h3>
+                    <div className="pending-orders-list">
+                        {pendingOrders.map(order => (
+                            <div key={order.id} className="pending-order-row">
+                                <div className="pending-order-left">
+                                    <span className={`trade-history-type ${order.type === 'BUY' ? 'buy' : 'sell'}`}>
+                                        {order.type}
+                                    </span>
+                                    <span className="trade-history-symbol">{order.symbol}</span>
+                                    <span className="text-secondary">
+                                        {order.quantity.toFixed(2)} shares
+                                    </span>
+                                </div>
+                                <div className="pending-order-right">
+                                    <span className="text-secondary" style={{ fontSize: '0.8rem' }}>
+                                        {formatDate(order.createdAt)}
+                                    </span>
+                                    <button
+                                        className="cancel-order-btn"
+                                        onClick={() => handleCancelOrder(order.id)}
+                                        title="Cancel order"
+                                    >
+                                        <X size={14} />
+                                    </button>
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                </div>
+            )}
 
             {/* Holdings */}
             <div className="panel mt-1">
@@ -102,12 +284,12 @@ export default function Dashboard() {
                                 <div
                                     key={h.symbol}
                                     className="holding-row"
-                                    onClick={() => navigate(`/search?symbol=${h.symbol}`)}
+                                    onClick={() => navigate(`/stock/${h.symbol}`)}
                                 >
                                     <div className="holding-left">
                                         <span className="holding-symbol">{h.symbol}</span>
                                         <span className="holding-shares text-secondary">
-                                            {h.quantity} share{h.quantity !== 1 ? 's' : ''}
+                                            {h.quantity.toFixed(2)} share{h.quantity !== 1 ? 's' : ''}
                                         </span>
                                     </div>
                                     <div className="holding-right">
@@ -121,6 +303,47 @@ export default function Dashboard() {
                                 </div>
                             );
                         })}
+                    </div>
+                )}
+            </div>
+
+            {/* Watchlist */}
+            <div className="panel mt-1">
+                <h3>Watchlist</h3>
+                {watchlist.length === 0 ? (
+                    <p className="text-secondary empty-state">
+                        No stocks in your watchlist. Star a stock to add it!
+                    </p>
+                ) : (
+                    <div className="holdings-list">
+                        {watchlist.map(w => (
+                            <div
+                                key={w.symbol}
+                                className="holding-row"
+                                onClick={() => navigate(`/stock/${w.symbol}`)}
+                            >
+                                <div className="holding-left">
+                                    <span className="holding-symbol">{w.symbol}</span>
+                                    {w.currentPrice !== null && (
+                                        <span className="holding-shares text-secondary">
+                                            ${w.currentPrice.toFixed(2)}
+                                        </span>
+                                    )}
+                                </div>
+                                <div className="holding-right" style={{ flexDirection: 'row', alignItems: 'center', gap: '0.5rem' }}>
+                                    <button
+                                        className="watchlist-remove-btn"
+                                        onClick={(e) => {
+                                            e.stopPropagation();
+                                            handleRemoveFromWatchlist(w.symbol);
+                                        }}
+                                        title="Remove from watchlist"
+                                    >
+                                        <Star size={16} fill="#ffc107" stroke="#ffc107" />
+                                    </button>
+                                </div>
+                            </div>
+                        ))}
                     </div>
                 )}
             </div>
@@ -140,7 +363,7 @@ export default function Dashboard() {
                                     </span>
                                     <span className="trade-history-symbol">{t.symbol}</span>
                                     <span className="text-secondary">
-                                        {t.quantity} @ ${t.pricePerShare.toFixed(2)}
+                                        {t.quantity.toFixed(2)} @ ${t.pricePerShare.toFixed(2)}
                                     </span>
                                 </div>
                                 <div className="trade-history-right">

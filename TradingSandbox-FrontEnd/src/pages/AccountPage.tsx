@@ -1,6 +1,7 @@
 import { useState, useEffect, type ChangeEvent, type FormEvent } from 'react';
-import { fetchApi } from '../services/api';
+import { fetchApi, resetAccount } from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
+import { useToast } from '../contexts/ToastContext';
 import { Pencil } from 'lucide-react';
 import '../styles/global.css';
 
@@ -14,6 +15,7 @@ interface Account {
 
 export default function AccountPage() {
     const { logout } = useAuth();
+    const { showToast } = useToast();
     const [account, setAccount] = useState<Account | null>(null);
     const [loading, setLoading] = useState<boolean>(false);
     const [error, setError] = useState<string | null>(null);
@@ -25,6 +27,9 @@ export default function AccountPage() {
         firstName: '',
         lastName: ''
     });
+
+    const [showResetConfirm, setShowResetConfirm] = useState(false);
+    const [resetting, setResetting] = useState(false);
 
     useEffect(() => {
         setLoading(true);
@@ -69,6 +74,22 @@ export default function AccountPage() {
             })
             .catch(err => setError(err.message))
             .finally(() => setLoading(false));
+    };
+
+    const handleResetAccount = async () => {
+        setResetting(true);
+        try {
+            await resetAccount();
+            showToast('Account reset to $100,000. Happy trading!', 'success');
+            setShowResetConfirm(false);
+            // Reload account data
+            const data = await fetchApi<Account>('/api/account');
+            setAccount(data);
+        } catch (err) {
+            showToast((err as Error).message, 'error');
+        } finally {
+            setResetting(false);
+        }
     };
 
     return (
@@ -180,6 +201,12 @@ export default function AccountPage() {
                 <div className="account-actions">
                     <button
                         className="btn btn-danger"
+                        onClick={() => setShowResetConfirm(true)}
+                    >
+                        Reset Account
+                    </button>
+                    <button
+                        className="btn btn-danger"
                         onClick={async () => {
                             await logout();
                             window.location.href = '/';
@@ -187,6 +214,39 @@ export default function AccountPage() {
                     >
                         Log Out
                     </button>
+                </div>
+            )}
+
+            {/* Reset Account Confirmation Modal */}
+            {showResetConfirm && (
+                <div className="modal-overlay" onClick={() => setShowResetConfirm(false)}>
+                    <div className="modal-content" onClick={e => e.stopPropagation()}>
+                        <h3>Reset Account?</h3>
+                        <p className="text-secondary" style={{ margin: '0.75rem 0', fontSize: '0.9rem', lineHeight: '1.5' }}>
+                            This will delete all your holdings, trades, pending orders, and portfolio history.
+                            Your cash balance will be reset to $100,000.
+                        </p>
+                        <p style={{ color: 'var(--accent-red)', fontSize: '0.85rem', fontWeight: 500 }}>
+                            This action cannot be undone.
+                        </p>
+                        <div className="flex gap-2 justify-center" style={{ marginTop: '1rem' }}>
+                            <button
+                                className="btn"
+                                onClick={() => setShowResetConfirm(false)}
+                                disabled={resetting}
+                            >
+                                Cancel
+                            </button>
+                            <button
+                                className="btn btn-danger"
+                                onClick={handleResetAccount}
+                                disabled={resetting}
+                                style={{ backgroundColor: 'var(--accent-red)', color: '#fff', borderColor: 'var(--accent-red)' }}
+                            >
+                                {resetting ? 'Resetting...' : 'Yes, Reset Account'}
+                            </button>
+                        </div>
+                    </div>
                 </div>
             )}
         </div>

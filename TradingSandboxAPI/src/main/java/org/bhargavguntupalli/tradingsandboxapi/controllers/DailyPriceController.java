@@ -1,12 +1,6 @@
 package org.bhargavguntupalli.tradingsandboxapi.controllers;
 
-import org.bhargavguntupalli.tradingsandboxapi.dto.DailyPriceDto;
-import org.bhargavguntupalli.tradingsandboxapi.dto.MarketStatusDto;
-import org.bhargavguntupalli.tradingsandboxapi.dto.PriceDataDto;
-import org.bhargavguntupalli.tradingsandboxapi.dto.StockSearchResultDto;
-import org.bhargavguntupalli.tradingsandboxapi.dto.StockValidationDto;
-import org.bhargavguntupalli.tradingsandboxapi.dto.TimePeriod;
-import org.bhargavguntupalli.tradingsandboxapi.dto.TradeResponseDto;
+import org.bhargavguntupalli.tradingsandboxapi.dto.*;
 import org.bhargavguntupalli.tradingsandboxapi.services.DailyPriceService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -92,5 +86,10 @@ public class DailyPriceController {
             return ResponseEntity.status(404).body(result);
         }
         return ResponseEntity.ok(result);
+    }
+
+    @GetMapping("/company-info/{symbol}")
+    public ResponseEntity<CompanyInfoDto> getCompanyInfo(@PathVariable String symbol) {
+        return ResponseEntity.ok(svc.getCompanyInfo(symbol));
     }
 }

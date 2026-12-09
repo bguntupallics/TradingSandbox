@@ -16,4 +16,5 @@ public class TradeResultDto {
     private BigDecimal totalCost;
     private BigDecimal remainingCashBalance;
     private LocalDateTime executedAt;
+    private boolean queued;
 }

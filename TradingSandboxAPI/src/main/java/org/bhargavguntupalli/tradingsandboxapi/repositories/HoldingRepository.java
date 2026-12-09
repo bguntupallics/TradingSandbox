@@ -10,4 +10,5 @@ import java.util.Optional;
 public interface HoldingRepository extends JpaRepository<Holding, Long> {
     List<Holding> findByUser(User user);
     Optional<Holding> findByUserAndSymbol(User user, String symbol);
+    void deleteAllByUser(User user);
 }

@@ -4,7 +4,9 @@ public enum TimePeriod {
     ONE_DAY("1D", "5Min", 1),
     ONE_WEEK("1W", "1Hour", 7),
     ONE_MONTH("1M", "1Day", 30),
-    THREE_MONTHS("3M", "1Day", 90);
+    THREE_MONTHS("3M", "1Day", 90),
+    SIX_MONTHS("6M", "1Day", 180),
+    ONE_YEAR("1Y", "1Day", 365);
 
     private final String label;
     private final String timeframe;

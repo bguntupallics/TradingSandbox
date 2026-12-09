@@ -70,7 +70,9 @@ public class SecurityConfig {
                             "/api/auth/register",
                             "/api/auth/logout",
                             "/api/auth/verify",
-                            "/api/auth/resend-verification"
+                            "/api/auth/resend-verification",
+                            "/api/auth/forgot-password",
+                            "/api/auth/reset-password"
                         ).permitAll()
                         .requestMatchers("/actuator/health").permitAll()
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")

@@ -13,4 +13,7 @@ public interface UserService {
     UserDto creditBalance(String username, BigDecimal amount);
     UserDto debitBalance(String username, BigDecimal amount);
     UserDto toggleTheme(String username);
+    void requestPasswordReset(String email);
+    void resetPassword(String token, String newPassword);
+    void resetAccount(String username);
 }

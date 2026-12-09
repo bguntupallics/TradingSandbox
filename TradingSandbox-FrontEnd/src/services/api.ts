@@ -1,5 +1,4 @@
 // src/services/api.ts
-import { logout } from './auth';
 
 const API_BASE = import.meta.env.VITE_API_BASE || '';
 
@@ -17,14 +16,18 @@ export async function fetchApi<T = never>(
     });
 
     if (res.status === 401) {
-        await logout();
-        window.location.href = '/login';
         throw new Error('Unauthorized');
     }
 
     if (!res.ok) {
         const text = await res.text();
-        throw new Error(text || res.statusText);
+        try {
+            const json = JSON.parse(text);
+            throw new Error(json.error || json.message || text);
+        } catch (e) {
+            if (e instanceof Error && e.message !== text) throw e;
+            throw new Error(text || res.statusText);
+        }
     }
 
     return (await res.json()) as T;
@@ -33,8 +36,19 @@ export async function fetchApi<T = never>(
 /** @deprecated Use fetchApi instead */
 export const fetchWithJwt = fetchApi;
 
+// --- Paginated Response ---
+export interface PaginatedResponse<T> {
+    content: T[];
+    totalElements: number;
+    totalPages: number;
+    size: number;
+    number: number;
+    first: boolean;
+    last: boolean;
+}
+
 // Time period types and API function
-export type TimePeriod = '1D' | '1W' | '1M' | '3M';
+export type TimePeriod = '1D' | '1W' | '1M' | '3M' | '6M' | '1Y';
 
 export interface PriceData {
     symbol: string;
@@ -113,6 +127,7 @@ export interface TradeResult {
     totalCost: number;
     remainingCashBalance: number;
     executedAt: string;
+    queued: boolean;
 }
 
 export interface HoldingData {
@@ -149,6 +164,70 @@ export interface MarketStatus {
     nextClose: string;
 }
 
+// --- Pending Orders ---
+
+export interface PendingOrder {
+    id: number;
+    symbol: string;
+    type: string;
+    quantity: number;
+    status: string;
+    reservedAmount: number;
+    createdAt: string;
+    executedAt: string | null;
+    executedPrice: number | null;
+    cancelReason: string | null;
+}
+
+// --- Watchlist ---
+
+export interface WatchlistItem {
+    id: number;
+    symbol: string;
+    addedAt: string;
+    currentPrice: number | null;
+}
+
+// --- Notifications ---
+
+export interface NotificationItem {
+    id: number;
+    type: string;
+    title: string;
+    message: string;
+    read: boolean;
+    createdAt: string;
+    referenceId: number | null;
+    referenceType: string | null;
+}
+
+// --- Portfolio History ---
+
+export interface PortfolioSnapshot {
+    date: string;
+    totalValue: number;
+    cashBalance: number;
+    holdingsValue: number;
+}
+
+// --- Company Info ---
+
+export interface CompanyInfo {
+    symbol: string;
+    name: string | null;
+    sector: string | null;
+    industry: string | null;
+    description: string | null;
+    marketCap: number | null;
+    peRatio: number | null;
+    eps: number | null;
+    dividendYield: number | null;
+    high52w: number | null;
+    low52w: number | null;
+    avgVolume: number | null;
+    beta: number | null;
+}
+
 // --- Trading API Functions ---
 
 export async function executeTrade(request: TradeRequest): Promise<TradeResult> {
@@ -168,4 +247,70 @@ export async function fetchTradeHistory(): Promise<TradeHistoryItem[]> {
 
 export async function fetchMarketStatus(): Promise<MarketStatus> {
     return fetchApi<MarketStatus>('/api/prices/market-status');
+}
+
+// --- Pending Orders API ---
+
+export async function fetchPendingOrders(): Promise<PendingOrder[]> {
+    return fetchApi<PendingOrder[]>('/api/trade/pending-orders');
+}
+
+export async function cancelPendingOrder(orderId: number): Promise<void> {
+    await fetchApi('/api/trade/pending-orders/' + orderId, { method: 'DELETE' });
+}
+
+// --- Watchlist API ---
+
+export async function fetchWatchlist(): Promise<WatchlistItem[]> {
+    return fetchApi<WatchlistItem[]>('/api/watchlist');
+}
+
+export async function addToWatchlist(symbol: string): Promise<WatchlistItem> {
+    return fetchApi<WatchlistItem>(`/api/watchlist/${encodeURIComponent(symbol)}`, { method: 'POST' });
+}
+
+export async function removeFromWatchlist(symbol: string): Promise<void> {
+    await fetchApi(`/api/watchlist/${encodeURIComponent(symbol)}`, { method: 'DELETE' });
+}
+
+export async function checkWatchlistStatus(symbol: string): Promise<boolean> {
+    const result = await fetchApi<{ watching: boolean }>(`/api/watchlist/${encodeURIComponent(symbol)}/status`);
+    return result.watching;
+}
+
+// --- Notifications API ---
+
+export async function fetchNotifications(page: number = 0, size: number = 20): Promise<PaginatedResponse<NotificationItem>> {
+    return fetchApi<PaginatedResponse<NotificationItem>>(`/api/notifications?page=${page}&size=${size}`);
+}
+
+export async function fetchUnreadCount(): Promise<number> {
+    const result = await fetchApi<{ count: number }>('/api/notifications/unread-count');
+    return result.count;
+}
+
+export async function markNotificationRead(id: number): Promise<void> {
+    await fetchApi(`/api/notifications/${id}/read`, { method: 'POST' });
+}
+
+export async function markAllNotificationsRead(): Promise<void> {
+    await fetchApi('/api/notifications/mark-all-read', { method: 'POST' });
+}
+
+// --- Portfolio History API ---
+
+export async function fetchPortfolioHistory(days: number = 30): Promise<PortfolioSnapshot[]> {
+    return fetchApi<PortfolioSnapshot[]>(`/api/trade/portfolio/history?days=${days}`);
+}
+
+// --- Company Info API ---
+
+export async function fetchCompanyInfo(symbol: string): Promise<CompanyInfo> {
+    return fetchApi<CompanyInfo>(`/api/prices/company-info/${encodeURIComponent(symbol)}`);
+}
+
+// --- Account API ---
+
+export async function resetAccount(): Promise<void> {
+    await fetchApi('/api/account/reset', { method: 'POST' });
 }

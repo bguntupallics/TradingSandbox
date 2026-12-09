@@ -20,16 +20,21 @@ from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.util import get_remote_address
 from slowapi.errors import RateLimitExceeded
 from starlette.requests import Request
+from cachetools import TTLCache
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
 
+# setting up the logger
 logger = logging.getLogger(__name__)
 
 # ─── Environment ────────────────────────────────────────────────────────────
 load_dotenv()  # <-- this reads .env into os.environ
 
+# reading env variables from .env files
 KEY = os.getenv("ALPACA_API_KEY")
 SECRET = os.getenv("ALPACA_API_SECRET")
 ACCESS_KEY_HASH = os.getenv("ACCESS_KEY_HASH")
 
+# error handling if alpaca keys are not in the .env file
 if not KEY or not SECRET or not ACCESS_KEY_HASH:
     raise RuntimeError("ALPACA_API_KEY, ALPACA_API_SECRET and ACCESS_KEY_HASH must be set in .env")
 
@@ -101,6 +106,68 @@ def create_retry_session(retries=3, backoff_factor=0.5):
 
 http_session = create_retry_session()
 
+# ─── Caches ─────────────────────────────────────────────────────────────────────
+latest_trade_cache = TTLCache(maxsize=200, ttl=5)       # 5-second TTL for latest trades
+market_status_cache = TTLCache(maxsize=1, ttl=30)       # 30-second TTL for market status
+
+# ─── Asset list cache (loaded once, refreshed hourly) ────────────────────────
+import threading
+import time as _time
+
+_asset_cache_lock = threading.Lock()
+_cached_assets: list[dict] = []
+_asset_cache_time: float = 0
+_ASSET_CACHE_TTL = 3600  # 1 hour
+
+
+def _load_asset_list() -> list[dict]:
+    """Fetch all active US equity assets from Alpaca and filter to tradable only."""
+    url = f"{ALPACA_TRADING_BASE_URL}/v2/assets"
+    headers = {
+        "accept": "application/json",
+        "APCA-API-KEY-ID": KEY,
+        "APCA-API-SECRET-KEY": SECRET,
+    }
+    params = {"status": "active", "asset_class": "us_equity"}
+    resp = http_session.get(url, headers=headers, params=params, timeout=15)
+    if resp.status_code != 200:
+        logger.error("Failed to load asset list: HTTP %d", resp.status_code)
+        return []
+    assets = resp.json()
+    # Pre-filter to tradable and pre-uppercase names for fast searching
+    return [
+        {
+            "symbol": a["symbol"],
+            "name": a.get("name", ""),
+            "name_upper": a.get("name", "").upper(),
+            "exchange": a.get("exchange", ""),
+        }
+        for a in assets
+        if a.get("tradable", False)
+    ]
+
+
+def _get_assets() -> list[dict]:
+    """Return cached asset list, refreshing if stale."""
+    global _cached_assets, _asset_cache_time
+    now = _time.monotonic()
+    if _cached_assets and (now - _asset_cache_time) < _ASSET_CACHE_TTL:
+        return _cached_assets
+    with _asset_cache_lock:
+        # Double-check after acquiring lock
+        if _cached_assets and (_time.monotonic() - _asset_cache_time) < _ASSET_CACHE_TTL:
+            return _cached_assets
+        logger.info("Loading asset list from Alpaca...")
+        new_assets = _load_asset_list()
+        if new_assets:
+            _cached_assets = new_assets
+            _asset_cache_time = _time.monotonic()
+            logger.info("Loaded %d tradable assets", len(_cached_assets))
+        return _cached_assets
+
+# ─── Thread pool for yfinance timeout ───────────────────────────────────────────
+yf_executor = ThreadPoolExecutor(max_workers=4)
+
 
 # ─── Models ────────────────────────────────────────────────────────────────────
 class SimplifiedTrade(BaseModel):
@@ -158,6 +225,10 @@ def root(request: Request):
 @limiter.limit("30/minute")
 def get_latest_trade(symbol: str, request: Request):
     """Get the latest trade data for a specific stock symbol"""
+    cache_key = symbol.upper()
+    if cache_key in latest_trade_cache:
+        return latest_trade_cache[cache_key]
+
     url = f"https://data.alpaca.markets/v2/stocks/{symbol}/trades/latest?feed=iex&currency=USD"
     headers = {
         "accept": "application/json",
@@ -175,6 +246,7 @@ def get_latest_trade(symbol: str, request: Request):
 
         data = response.json()
         trade_obj = data["trade"]
+        latest_trade_cache[cache_key] = trade_obj
         return trade_obj
     except requests.exceptions.RequestException as e:
         logger.exception("Error fetching latest trade for %s: %s", symbol, str(e))
@@ -258,14 +330,26 @@ def get_stock_bars(
         )
 
 
+def _fetch_yf_info(symbol: str) -> dict:
+    """Fetch yfinance info in a thread with timeout."""
+    ticker = yf.Ticker(symbol)
+    return ticker.info
+
+
 @api_router.get("/market-cap/{symbol}", response_model=MarketCapResponse)
 @limiter.limit("20/minute")
 def get_market_cap(symbol: str, request: Request):
     symbol = symbol.upper()
-    ticker = yf.Ticker(symbol)
 
-    # 1. Pull fundamentals/info
-    info = ticker.info
+    try:
+        future = yf_executor.submit(_fetch_yf_info, symbol)
+        info = future.result(timeout=10)
+    except FuturesTimeoutError:
+        raise HTTPException(status_code=504, detail=f"Timeout fetching data for {symbol}")
+    except Exception as e:
+        logger.exception("Error fetching market cap for %s: %s", symbol, str(e))
+        raise HTTPException(status_code=503, detail=f"Failed to fetch data for {symbol}")
+
     market_cap = info.get("marketCap")
     currency = info.get("currency", "USD")
     price = info.get("regularMarketPrice") or info.get("previousClose")
@@ -284,6 +368,10 @@ def get_market_cap(symbol: str, request: Request):
 @limiter.limit("30/minute")
 def get_market_status(request: Request):
     """Return current market open status and upcoming open/close times."""
+    cache_key = "market_status"
+    if cache_key in market_status_cache:
+        return market_status_cache[cache_key]
+
     url = f"{ALPACA_TRADING_BASE_URL}/v2/clock"
     headers = {
         "accept":              "application/json",
@@ -295,7 +383,9 @@ def get_market_status(request: Request):
         resp = http_session.get(url, headers=headers, timeout=10)
         if resp.status_code != 200:
             raise HTTPException(status_code=resp.status_code, detail="Failed to fetch market clock from Alpaca")
-        return resp.json()
+        result = resp.json()
+        market_status_cache[cache_key] = result
+        return result
     except requests.exceptions.RequestException as e:
         logger.exception("Error fetching market status: %s", str(e))
         raise HTTPException(
@@ -305,58 +395,29 @@ def get_market_status(request: Request):
 
 
 @api_router.get("/search/{query}", response_model=StockSearchResult)
-@limiter.limit("30/minute")
+@limiter.limit("60/minute")
 def search_stocks(query: str, request: Request, limit: int = 10):
     """Search for stocks by symbol or name.
 
-    Returns matching tradable US stocks from Alpaca's asset database.
+    Returns matching tradable US stocks from the cached asset list.
     """
     if not query or len(query) < 1:
         return {"suggestions": []}
 
     query = query.upper().strip()
 
-    url = f"{ALPACA_TRADING_BASE_URL}/v2/assets"
-    headers = {
-        "accept": "application/json",
-        "APCA-API-KEY-ID": KEY,
-        "APCA-API-SECRET-KEY": SECRET,
-    }
-    params = {
-        "status": "active",
-        "asset_class": "us_equity",
-    }
-
     try:
-        resp = http_session.get(url, headers=headers, params=params, timeout=10)
-        if resp.status_code != 200:
-            raise HTTPException(
-                status_code=resp.status_code,
-                detail="Failed to fetch assets from Alpaca"
-            )
-
-        assets = resp.json()
+        assets = _get_assets()
 
         # Filter assets that match the query (symbol starts with or name contains)
         suggestions = []
         for asset in assets:
-            if not asset.get("tradable", False):
-                continue
-
-            symbol = asset.get("symbol", "")
-            name = asset.get("name", "")
-            exchange = asset.get("exchange", "")
-
-            # Match: symbol starts with query OR name contains query
-            if symbol.startswith(query) or query in name.upper():
+            if asset["symbol"].startswith(query) or query in asset["name_upper"]:
                 suggestions.append({
-                    "symbol": symbol,
-                    "name": name,
-                    "exchange": exchange,
+                    "symbol": asset["symbol"],
+                    "name": asset["name"],
+                    "exchange": asset["exchange"],
                 })
-
-            if len(suggestions) >= limit:
-                break
 
         # Sort by best match (exact symbol match first, then by symbol length)
         suggestions.sort(key=lambda x: (
@@ -367,68 +428,99 @@ def search_stocks(query: str, request: Request, limit: int = 10):
 
         return {"suggestions": suggestions[:limit]}
 
-    except requests.exceptions.RequestException as e:
+    except Exception as e:
         logger.exception("Error searching stocks: %s", str(e))
         raise HTTPException(
             status_code=503,
-            detail="Alpaca API temporarily unavailable"
+            detail="Stock search temporarily unavailable"
         )
 
 
 @api_router.get("/validate/{symbol}")
-@limiter.limit("30/minute")
+@limiter.limit("60/minute")
 def validate_symbol(symbol: str, request: Request):
     """Validate if a stock symbol exists and is tradable.
 
+    Uses the cached asset list for instant lookups.
     Returns symbol info if valid, 404 if not found.
     """
     symbol = symbol.upper().strip()
 
-    url = f"{ALPACA_TRADING_BASE_URL}/v2/assets/{symbol}"
-    headers = {
-        "accept": "application/json",
-        "APCA-API-KEY-ID": KEY,
-        "APCA-API-SECRET-KEY": SECRET,
-    }
+    # Check the cached asset list first (instant)
+    assets = _get_assets()
+    for asset in assets:
+        if asset["symbol"] == symbol:
+            return {
+                "valid": True,
+                "symbol": asset["symbol"],
+                "name": asset["name"],
+                "exchange": asset["exchange"],
+                "tradable": True,
+            }
+
+    raise HTTPException(
+        status_code=404,
+        detail=f"Stock symbol '{symbol}' not found. Please check the ticker and try again."
+    )
+
+
+class CompanyInfo(BaseModel):
+    symbol: str
+    name: Optional[str] = None
+    sector: Optional[str] = None
+    industry: Optional[str] = None
+    description: Optional[str] = None
+    market_cap: Optional[float] = None
+    pe_ratio: Optional[float] = None
+    eps: Optional[float] = None
+    dividend_yield: Optional[float] = None
+    high_52w: Optional[float] = None
+    low_52w: Optional[float] = None
+    avg_volume: Optional[int] = None
+    beta: Optional[float] = None
+
+
+@api_router.get("/company-info/{symbol}", response_model=CompanyInfo)
+@limiter.limit("20/minute")
+def get_company_info(symbol: str, request: Request):
+    """Get company info and key statistics for a stock symbol."""
+    symbol = symbol.upper()
 
     try:
-        resp = http_session.get(url, headers=headers, timeout=10)
+        future = yf_executor.submit(_fetch_yf_info, symbol)
+        info = future.result(timeout=10)
+    except FuturesTimeoutError:
+        raise HTTPException(status_code=504, detail=f"Timeout fetching data for {symbol}")
+    except Exception as e:
+        logger.exception("Error fetching company info for %s: %s", symbol, str(e))
+        raise HTTPException(status_code=503, detail=f"Failed to fetch data for {symbol}")
 
-        if resp.status_code == 404:
-            raise HTTPException(
-                status_code=404,
-                detail=f"Stock symbol '{symbol}' not found. Please check the ticker and try again."
-            )
+    if not info or not info.get("shortName"):
+        raise HTTPException(status_code=404, detail=f"Company info not available for {symbol}")
 
-        if resp.status_code != 200:
-            raise HTTPException(
-                status_code=resp.status_code,
-                detail="Failed to validate symbol"
-            )
-
-        asset = resp.json()
-
-        if not asset.get("tradable", False):
-            raise HTTPException(
-                status_code=404,
-                detail=f"Stock '{symbol}' exists but is not currently tradable."
-            )
-
-        return {
-            "valid": True,
-            "symbol": asset.get("symbol"),
-            "name": asset.get("name"),
-            "exchange": asset.get("exchange"),
-            "tradable": asset.get("tradable"),
-        }
-
-    except requests.exceptions.RequestException as e:
-        logger.exception("Error validating symbol %s: %s", symbol, str(e))
-        raise HTTPException(
-            status_code=503,
-            detail="Alpaca API temporarily unavailable"
-        )
+    return CompanyInfo(
+        symbol=symbol,
+        name=info.get("shortName") or info.get("longName"),
+        sector=info.get("sector"),
+        industry=info.get("industry"),
+        description=info.get("longBusinessSummary"),
+        market_cap=info.get("marketCap"),
+        pe_ratio=info.get("trailingPE"),
+        eps=info.get("trailingEps"),
+        dividend_yield=info.get("dividendYield"),
+        high_52w=info.get("fiftyTwoWeekHigh"),
+        low_52w=info.get("fiftyTwoWeekLow"),
+        avg_volume=info.get("averageVolume"),
+        beta=info.get("beta"),
+    )
 
 
 # ─── Include protected router ────────────────────────────────────────────────────
 app.include_router(api_router)
+
+
+# ─── Eagerly load asset cache on startup ────────────────────────────────────────
+@app.on_event("startup")
+def _warm_asset_cache():
+    """Load the asset list in a background thread so startup isn't blocked."""
+    threading.Thread(target=_get_assets, daemon=True).start()

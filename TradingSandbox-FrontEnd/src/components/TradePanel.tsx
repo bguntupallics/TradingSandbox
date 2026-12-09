@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
-import { executeTrade, fetchMarketStatus, fetchWithJwt } from '../services/api';
+import { executeTrade, fetchMarketStatus, fetchApi } from '../services/api';
 import type { TradeResult } from '../services/api';
+import { useToast } from '../contexts/ToastContext';
 import '../styles/global.css';
 
 interface TradePanelProps {
@@ -18,13 +19,14 @@ export default function TradePanel({ symbol, latestPrice, onTradeComplete }: Tra
     const [showConfirmation, setShowConfirmation] = useState(false);
     const [result, setResult] = useState<TradeResult | null>(null);
     const [error, setError] = useState<string | null>(null);
+    const { showToast } = useToast();
 
     useEffect(() => {
         fetchMarketStatus()
             .then(status => setMarketOpen(status.open))
             .catch(() => setMarketOpen(null));
 
-        fetchWithJwt<number>('/api/account/balance')
+        fetchApi<number>('/api/account/balance')
             .then(setBalance)
             .catch(() => {});
     }, []);
@@ -74,9 +76,17 @@ export default function TradePanel({ symbol, latestPrice, onTradeComplete }: Tra
             setShowConfirmation(false);
             setQuantity('');
             onTradeComplete();
+
+            if (tradeResult.queued) {
+                showToast(`Order queued: ${tradeType} ${parsedQuantity} shares of ${symbol}`, 'info');
+            } else {
+                showToast(`${tradeType === 'BUY' ? 'Bought' : 'Sold'} ${tradeResult.quantity} shares of ${symbol}`, 'success');
+            }
         } catch (err) {
-            setError((err as Error).message);
+            const msg = (err as Error).message;
+            setError(msg);
             setShowConfirmation(false);
+            showToast(msg, 'error');
         } finally {
             setIsSubmitting(false);
         }
@@ -91,8 +101,12 @@ export default function TradePanel({ symbol, latestPrice, onTradeComplete }: Tra
             <h3>Trade {symbol}</h3>
 
             {marketOpen === false && (
-                <div className="market-closed-banner">
-                    Market is currently closed. Orders cannot be placed.
+                <div className="market-closed-banner" style={{
+                    backgroundColor: 'rgba(100, 149, 237, 0.12)',
+                    color: '#6495ed',
+                    borderColor: 'rgba(100, 149, 237, 0.25)',
+                }}>
+                    Market is closed. Orders will be queued and executed at next market open.
                 </div>
             )}
 
@@ -121,7 +135,7 @@ export default function TradePanel({ symbol, latestPrice, onTradeComplete }: Tra
                         placeholder="0.00"
                         value={quantity}
                         onChange={e => handleQuantityChange(e.target.value)}
-                        disabled={marketOpen === false || isSubmitting}
+                        disabled={isSubmitting}
                     />
                 </label>
 
@@ -151,7 +165,7 @@ export default function TradePanel({ symbol, latestPrice, onTradeComplete }: Tra
                 <button
                     className={`trade-submit-btn ${tradeType === 'BUY' ? 'buy' : 'sell'}`}
                     onClick={handleReview}
-                    disabled={!isValidQuantity || marketOpen === false || isSubmitting}
+                    disabled={!isValidQuantity || isSubmitting}
                 >
                     Review {tradeType === 'BUY' ? 'Buy' : 'Sell'} Order
                 </button>
@@ -164,6 +178,11 @@ export default function TradePanel({ symbol, latestPrice, onTradeComplete }: Tra
                         <strong>{parsedQuantity}</strong> share{parsedQuantity !== 1 ? 's' : ''} of{' '}
                         <strong>{symbol}</strong> at ~${latestPrice?.toFixed(2)} per share
                     </p>
+                    {marketOpen === false && (
+                        <p className="text-secondary" style={{ fontSize: '0.85rem' }}>
+                            This order will be queued and executed at the next market open.
+                        </p>
+                    )}
                     <p className="trade-confirm-total">
                         Total: <strong>${estimatedTotal.toFixed(2)}</strong>
                     </p>
@@ -183,17 +202,30 @@ export default function TradePanel({ symbol, latestPrice, onTradeComplete }: Tra
             )}
 
             {result && (
-                <div className="trade-success">
-                    <p>Order filled!</p>
-                    <p>
-                        {result.type === 'BUY' ? 'Bought' : 'Sold'}{' '}
-                        {result.quantity} share{result.quantity !== 1 ? 's' : ''} of{' '}
-                        {result.symbol} at ${result.pricePerShare.toFixed(2)}
-                    </p>
-                    <p className="text-secondary">
-                        Total: ${result.totalCost.toFixed(2)} | Remaining Balance: $
-                        {result.remainingCashBalance.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                    </p>
+                <div className={result.queued ? 'trade-queued' : 'trade-success'}>
+                    {result.queued ? (
+                        <>
+                            <p>Order queued!</p>
+                            <p>
+                                {result.type === 'BUY' ? 'Buy' : 'Sell'}{' '}
+                                {result.quantity} share{result.quantity !== 1 ? 's' : ''} of{' '}
+                                {result.symbol} will execute at next market open.
+                            </p>
+                        </>
+                    ) : (
+                        <>
+                            <p>Order filled!</p>
+                            <p>
+                                {result.type === 'BUY' ? 'Bought' : 'Sold'}{' '}
+                                {result.quantity} share{result.quantity !== 1 ? 's' : ''} of{' '}
+                                {result.symbol} at ${result.pricePerShare.toFixed(2)}
+                            </p>
+                            <p className="text-secondary">
+                                Total: ${result.totalCost.toFixed(2)} | Remaining Balance: $
+                                {result.remainingCashBalance.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                            </p>
+                        </>
+                    )}
                 </div>
             )}
 

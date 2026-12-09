@@ -11,7 +11,7 @@ import java.time.Instant;
 @Getter @Setter
 public class EmailVerificationToken {
     @Id
-    @GeneratedValue
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
     @Column(nullable = false, unique = true)

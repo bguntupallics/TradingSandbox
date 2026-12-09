@@ -4,6 +4,7 @@ import App from './App';
 import './styles/global.css';
 import {ThemeProvider} from "./contexts/ThemeContext.tsx";
 import {AuthProvider} from "./contexts/AuthContext.tsx";
+import {ToastProvider} from "./contexts/ToastContext.tsx";
 
 ReactDOM
     .createRoot(document.getElementById('root')!)
@@ -11,7 +12,9 @@ ReactDOM
         <BrowserRouter>
             <ThemeProvider>
                 <AuthProvider>
-                    <App />
+                    <ToastProvider>
+                        <App />
+                    </ToastProvider>
                 </AuthProvider>
             </ThemeProvider>
         </BrowserRouter>

@@ -1,22 +1,27 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { useTheme } from '../contexts/ThemeContext';
 import { fetchWithJwt } from '../services/api';
 
 export function ThemeToggle() {
     const { theme, toggleTheme } = useTheme();
+    const toggleRef = useRef(toggleTheme);
+    toggleRef.current = toggleTheme;
 
-    // Sync initial theme from server
+    // Sync initial theme from server (run once on mount)
     useEffect(() => {
+        let cancelled = false;
         fetchWithJwt<string>('/api/account/theme')
             .then(serverTheme => {
+                if (cancelled) return;
                 const normalized = serverTheme.toLowerCase();
-                if ((normalized === 'dark' && theme !== 'dark') ||
-                    (normalized === 'light' && theme !== 'light')) {
-                    toggleTheme();
+                const currentTheme = document.documentElement.classList.contains('dark') ? 'dark' : 'light';
+                if (normalized !== currentTheme) {
+                    toggleRef.current();
                 }
             })
             .catch(err => console.error('Failed to load theme:', err));
-    }, [theme, toggleTheme]);
+        return () => { cancelled = true; };
+    }, []);
 
     const handleClick = async () => {
         try {

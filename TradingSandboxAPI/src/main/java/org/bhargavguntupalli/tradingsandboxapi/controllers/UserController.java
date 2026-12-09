@@ -68,4 +68,10 @@ public class UserController {
         UserDto updated = userService.toggleTheme(auth.getName());
         return ResponseEntity.ok(updated);
     }
+
+    @PostMapping("/reset")
+    public ResponseEntity<?> resetAccount(Authentication auth) {
+        userService.resetAccount(auth.getName());
+        return ResponseEntity.ok(java.util.Map.of("message", "Account reset successfully. Your balance is now $100,000.00"));
+    }
 }

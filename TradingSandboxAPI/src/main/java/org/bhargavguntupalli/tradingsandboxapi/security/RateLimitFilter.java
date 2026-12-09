@@ -6,6 +6,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
@@ -57,6 +58,12 @@ public class RateLimitFilter extends OncePerRequestFilter {
         }
 
         filterChain.doFilter(request, response);
+    }
+
+    @Scheduled(fixedRate = 300000) // Every 5 minutes
+    public void cleanupStaleEntries() {
+        long now = System.currentTimeMillis();
+        clients.entrySet().removeIf(entry -> now - entry.getValue().windowStart > windowMs);
     }
 
     private String getClientIp(HttpServletRequest request) {
