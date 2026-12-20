@@ -13,7 +13,7 @@ export interface AuthUser {
     profileComplete: boolean;
 }
 
-const OAUTH_BASE = `${API_BASE || 'http://localhost:8080'}/oauth2/authorize/google`;
+const OAUTH_BASE = `${API_BASE}/oauth2/authorize/google`;
 export const GOOGLE_LOGIN_URL = `${OAUTH_BASE}?mode=login`;
 export const GOOGLE_REGISTER_URL = `${OAUTH_BASE}?mode=register`;
 
