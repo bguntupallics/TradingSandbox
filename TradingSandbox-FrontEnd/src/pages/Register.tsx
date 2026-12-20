@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams, useNavigate } from 'react-router-dom';
 import { register, resendVerification, GOOGLE_REGISTER_URL } from '../services/auth';
 
 function getPasswordStrength(pw: string): { label: string; color: string } {
@@ -23,6 +23,7 @@ export default function Register() {
     const [error, setError] = useState<string | null>(null);
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [resendSuccess, setResendSuccess] = useState(false);
+    const navigate = useNavigate();
     const [searchParams] = useSearchParams();
     const oauthError = searchParams.get('error');
 
@@ -62,9 +63,14 @@ export default function Register() {
         setIsSubmitting(true);
         try {
             await register(email, password, firstName, lastName);
-            setStep('done');
+            navigate('/login?registered=true');
         } catch (err) {
-            setError((err as Error).message);
+            const msg = (err as Error).message;
+            if (msg === 'Email already in use') {
+                setError('An account with this email already exists. Try logging in instead.');
+            } else {
+                setError(msg);
+            }
         } finally {
             setIsSubmitting(false);
         }
@@ -200,8 +206,26 @@ export default function Register() {
             <div className="auth-card">
                 <h1>Register</h1>
 
-                {oauthError && <div className="auth-alert error">{oauthError}</div>}
-                {error && <div className="auth-alert error">{error}</div>}
+                {oauthError && (
+                    <div className="auth-alert error">
+                        {oauthError}
+                        {oauthError.includes('already') && (
+                            <span style={{ display: 'block', marginTop: '0.25rem', fontSize: '0.85rem' }}>
+                                <Link to="/login" style={{ color: 'inherit', textDecoration: 'underline' }}>Go to login</Link>
+                            </span>
+                        )}
+                    </div>
+                )}
+                {error && (
+                    <div className="auth-alert error">
+                        {error}
+                        {error.includes('already exists') && (
+                            <span style={{ display: 'block', marginTop: '0.25rem', fontSize: '0.85rem' }}>
+                                <Link to="/login" style={{ color: 'inherit', textDecoration: 'underline' }}>Go to login</Link>
+                            </span>
+                        )}
+                    </div>
+                )}
 
                 <form onSubmit={handleEmailSubmit} className="auth-form">
                     <div className="form-group">

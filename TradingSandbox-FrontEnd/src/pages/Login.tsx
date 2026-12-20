@@ -18,6 +18,7 @@ export default function Login() {
     const [searchParams] = useSearchParams();
 
     const verified = searchParams.get('verified') === 'true';
+    const registered = searchParams.get('registered') === 'true';
     const oauthError = searchParams.get('error');
 
     // If already logged in, redirect
@@ -69,8 +70,23 @@ export default function Login() {
                     </div>
                 )}
 
+                {registered && (
+                    <div className="auth-alert success">
+                        Account created! Check your email to verify, then log in.
+                    </div>
+                )}
+
                 {oauthError && <div className="auth-alert error">{oauthError}</div>}
-                {error && <div className="auth-alert error">{error}</div>}
+                {error && (
+                    <div className="auth-alert error">
+                        {error}
+                        {error === 'Invalid email or password' && (
+                            <span style={{ display: 'block', marginTop: '0.25rem', fontSize: '0.85rem' }}>
+                                Don't have an account? <Link to="/register" style={{ color: 'inherit', textDecoration: 'underline' }}>Register here</Link>
+                            </span>
+                        )}
+                    </div>
+                )}
 
                 {showResend && !resendSuccess && (
                     <button
