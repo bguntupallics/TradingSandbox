@@ -16,4 +16,5 @@ public interface UserService {
     void requestPasswordReset(String email);
     void resetPassword(String token, String newPassword);
     void resetAccount(String username);
+    UserDto completeProfile(String currentUsername, String newUsername);
 }

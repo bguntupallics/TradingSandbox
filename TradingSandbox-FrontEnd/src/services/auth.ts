@@ -9,7 +9,13 @@ export interface AuthUser {
     emailVerified: boolean;
     cashBalance: number;
     themePreference: string;
+    authProvider: string;
+    profileComplete: boolean;
 }
+
+const OAUTH_BASE = `${API_BASE || 'http://localhost:8080'}/oauth2/authorize/google`;
+export const GOOGLE_LOGIN_URL = `${OAUTH_BASE}?mode=login`;
+export const GOOGLE_REGISTER_URL = `${OAUTH_BASE}?mode=register`;
 
 /**
  * Login with email and password.
@@ -79,6 +85,22 @@ export async function logout(): Promise<void> {
 /**
  * Resend the email verification link.
  */
+/**
+ * Complete profile after Google OAuth registration (choose username).
+ */
+export async function completeProfile(username: string): Promise<void> {
+    const res = await fetch(`${API_BASE}/api/account/complete-profile`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ username }),
+    });
+    if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error || 'Failed to complete profile');
+    }
+}
+
 export async function resendVerification(email: string): Promise<void> {
     const res = await fetch(`${API_BASE}/api/auth/resend-verification`, {
         method: 'POST',

@@ -1,6 +1,9 @@
 package org.bhargavguntupalli.tradingsandboxapi.config;
 
+import org.bhargavguntupalli.tradingsandboxapi.security.HttpCookieOAuth2AuthorizationRequestRepository;
 import org.bhargavguntupalli.tradingsandboxapi.security.JwtAuthenticationFilter;
+import org.bhargavguntupalli.tradingsandboxapi.security.OAuth2AuthenticationFailureHandler;
+import org.bhargavguntupalli.tradingsandboxapi.security.OAuth2AuthenticationSuccessHandler;
 import org.springframework.context.annotation.*;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationManager;
@@ -45,7 +48,10 @@ public class SecurityConfig {
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http,
                                             DaoAuthenticationProvider authProvider,
-                                            JwtAuthenticationFilter jwtFilter
+                                            JwtAuthenticationFilter jwtFilter,
+                                            HttpCookieOAuth2AuthorizationRequestRepository cookieAuthorizationRequestRepository,
+                                            OAuth2AuthenticationSuccessHandler oAuth2SuccessHandler,
+                                            OAuth2AuthenticationFailureHandler oAuth2FailureHandler
     ) throws Exception {
         http
                 .cors(Customizer.withDefaults())
@@ -62,6 +68,17 @@ public class SecurityConfig {
                         .sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authenticationProvider(authProvider)
                 .addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class)
+                .oauth2Login(oauth2 -> oauth2
+                        .authorizationEndpoint(endpoint -> endpoint
+                                .baseUri("/oauth2/authorize")
+                                .authorizationRequestRepository(cookieAuthorizationRequestRepository)
+                        )
+                        .redirectionEndpoint(endpoint -> endpoint
+                                .baseUri("/login/oauth2/code/*")
+                        )
+                        .successHandler(oAuth2SuccessHandler)
+                        .failureHandler(oAuth2FailureHandler)
+                )
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers(
@@ -72,7 +89,9 @@ public class SecurityConfig {
                             "/api/auth/verify",
                             "/api/auth/resend-verification",
                             "/api/auth/forgot-password",
-                            "/api/auth/reset-password"
+                            "/api/auth/reset-password",
+                            "/oauth2/**",
+                            "/login/oauth2/**"
                         ).permitAll()
                         .requestMatchers("/actuator/health").permitAll()
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")

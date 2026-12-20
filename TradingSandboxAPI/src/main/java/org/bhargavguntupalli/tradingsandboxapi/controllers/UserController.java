@@ -69,6 +69,17 @@ public class UserController {
         return ResponseEntity.ok(updated);
     }
 
+    @PostMapping("/complete-profile")
+    public ResponseEntity<?> completeProfile(Authentication auth, @RequestBody java.util.Map<String, String> body) {
+        String username = body.get("username");
+        try {
+            UserDto updated = userService.completeProfile(auth.getName(), username);
+            return ResponseEntity.ok(updated);
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(java.util.Map.of("error", e.getMessage()));
+        }
+    }
+
     @PostMapping("/reset")
     public ResponseEntity<?> resetAccount(Authentication auth) {
         userService.resetAccount(auth.getName());

@@ -13,6 +13,7 @@ import java.util.Optional;
 public interface UserRepository extends JpaRepository<User, Long> {
     Optional<User> findByUsername(String username);
     Optional<User> findByEmail(String email);
+    Optional<User> findByGoogleId(String googleId);
     void deleteByEmailAndEmailVerifiedFalse(String email);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

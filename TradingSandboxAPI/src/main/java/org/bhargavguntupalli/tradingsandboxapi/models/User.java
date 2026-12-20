@@ -18,8 +18,8 @@ public class User {
     private String username;
 
     @Getter @Setter
-    @Column(nullable = false)
-    private String password;  // store BCrypt hash
+    @Column(nullable = true)
+    private String password;  // store BCrypt hash (null for Google-only users)
 
     @Getter @Setter
     @ManyToOne(fetch = FetchType.EAGER, optional = false)
@@ -50,4 +50,17 @@ public class User {
     @Getter @Setter
     @Column(name = "cash_balance", nullable = false, precision = 19, scale = 4)
     private BigDecimal cashBalance = BigDecimal.valueOf(100000.00);
+
+    @Getter @Setter
+    @Column(name = "google_id", unique = true)
+    private String googleId;
+
+    @Getter @Setter
+    @Enumerated(EnumType.STRING)
+    @Column(name = "auth_provider", nullable = false)
+    private AuthProvider authProvider = AuthProvider.LOCAL;
+
+    @Getter @Setter
+    @Column(name = "profile_complete", nullable = false)
+    private boolean profileComplete = true;
 }

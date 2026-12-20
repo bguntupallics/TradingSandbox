@@ -18,5 +18,10 @@ export default function RequireAuth({ children }: Props) {
         return <Navigate to="/login" state={{ from: location.pathname }} replace />;
     }
 
+    // Redirect to complete-profile if profile isn't complete (but don't redirect if already there)
+    if (!user.profileComplete && location.pathname !== '/complete-profile') {
+        return <Navigate to="/complete-profile" replace />;
+    }
+
     return <>{children}</>;
 }

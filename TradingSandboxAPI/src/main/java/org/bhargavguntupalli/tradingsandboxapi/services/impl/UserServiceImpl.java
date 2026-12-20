@@ -263,6 +263,40 @@ public class UserServiceImpl implements UserService {
                 null, null);
     }
 
+    @Override
+    @Transactional
+    public UserDto completeProfile(String currentUsername, String newUsername) {
+        User user = userRepo.findByUsername(currentUsername)
+                .orElseThrow(() -> new UsernameNotFoundException(currentUsername));
+
+        if (newUsername == null || newUsername.isBlank()) {
+            throw new IllegalArgumentException("Username is required");
+        }
+
+        String trimmed = newUsername.trim();
+        if (trimmed.length() < 3) {
+            throw new IllegalArgumentException("Username must be at least 3 characters");
+        }
+        if (trimmed.length() > 30) {
+            throw new IllegalArgumentException("Username must be 30 characters or fewer");
+        }
+        if (!trimmed.matches("^[a-zA-Z0-9_.-]+$")) {
+            throw new IllegalArgumentException("Username can only contain letters, numbers, underscores, hyphens, and dots");
+        }
+
+        // Check uniqueness only if the username is actually changing
+        if (!trimmed.equals(currentUsername)) {
+            if (userRepo.findByUsername(trimmed).isPresent()) {
+                throw new IllegalArgumentException("Username already taken");
+            }
+            user.setUsername(trimmed);
+        }
+
+        user.setProfileComplete(true);
+        User saved = userRepo.save(user);
+        return toDto(saved);
+    }
+
     private UserDto toDto(User u) {
         UserDto dto = new UserDto();
         dto.setId(u.getId());
@@ -273,6 +307,8 @@ public class UserServiceImpl implements UserService {
         dto.setEmailVerified(u.isEmailVerified());
         dto.setThemePreference(u.getThemePreference().name());
         dto.setCashBalance(u.getCashBalance());
+        dto.setAuthProvider(u.getAuthProvider().name());
+        dto.setProfileComplete(u.isProfileComplete());
         return dto;
     }
 

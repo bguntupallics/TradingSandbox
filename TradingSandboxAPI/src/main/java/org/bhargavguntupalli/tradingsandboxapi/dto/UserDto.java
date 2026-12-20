@@ -42,6 +42,10 @@ public class UserDto {
     // read‐only on most calls
     private BigDecimal cashBalance;
 
+    private String authProvider;
+
+    private boolean profileComplete;
+
     /** Validation groups so we only enforce certain fields per endpoint */
     public interface Register {}
     public interface UpdateProfile {}

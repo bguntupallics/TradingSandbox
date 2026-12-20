@@ -26,7 +26,7 @@ public class CustomUserDetailsService implements UserDetailsService {
 
         return new org.springframework.security.core.userdetails.User(
                 u.getUsername(),
-                u.getPassword(),
+                u.getPassword() != null ? u.getPassword() : "",
                 u.isEmailVerified(),  // enabled
                 true,                 // accountNonExpired
                 true,                 // credentialsNonExpired
