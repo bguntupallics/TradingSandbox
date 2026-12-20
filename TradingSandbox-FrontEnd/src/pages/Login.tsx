@@ -72,7 +72,7 @@ export default function Login() {
 
                 {registered && (
                     <div className="auth-alert success">
-                        Account created! Check your email to verify, then log in.
+                        Account created successfully! Log in to get started.
                     </div>
                 )}
 

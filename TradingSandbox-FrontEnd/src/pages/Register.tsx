@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Link, useSearchParams, useNavigate } from 'react-router-dom';
-import { register, resendVerification, GOOGLE_REGISTER_URL } from '../services/auth';
+import { register, login, GOOGLE_REGISTER_URL } from '../services/auth';
+import { useAuth } from '../contexts/AuthContext';
 
 function getPasswordStrength(pw: string): { label: string; color: string } {
     if (pw.length < 8) return { label: 'Too short', color: '#cc0000' };
@@ -11,7 +12,7 @@ function getPasswordStrength(pw: string): { label: string; color: string } {
     return { label: 'Good', color: '#339900' };
 }
 
-type Step = 'email' | 'details' | 'done';
+type Step = 'email' | 'details';
 
 export default function Register() {
     const [step, setStep] = useState<Step>('email');
@@ -22,8 +23,8 @@ export default function Register() {
     const [lastName, setLastName] = useState('');
     const [error, setError] = useState<string | null>(null);
     const [isSubmitting, setIsSubmitting] = useState(false);
-    const [resendSuccess, setResendSuccess] = useState(false);
     const navigate = useNavigate();
+    const { refreshAuth } = useAuth();
     const [searchParams] = useSearchParams();
     const oauthError = searchParams.get('error');
 
@@ -63,7 +64,9 @@ export default function Register() {
         setIsSubmitting(true);
         try {
             await register(email, password, firstName, lastName);
-            navigate('/login?registered=true');
+            await login(email, password);
+            await refreshAuth();
+            navigate('/dashboard', { replace: true });
         } catch (err) {
             const msg = (err as Error).message;
             if (msg === 'Email already in use') {
@@ -76,48 +79,6 @@ export default function Register() {
         }
     };
 
-    const handleResend = async () => {
-        try {
-            await resendVerification(email);
-            setResendSuccess(true);
-        } catch (err) {
-            setError((err as Error).message);
-        }
-    };
-
-    if (step === 'done') {
-        return (
-            <div className="auth-page">
-                <div className="auth-card" style={{ textAlign: 'center' }}>
-                    <h1>Check Your Email</h1>
-                    <p style={{ marginTop: '0.5rem' }}>
-                        We've sent a verification link to <strong>{email}</strong>.
-                    </p>
-                    <p className="text-secondary" style={{ marginTop: '0.5rem', fontSize: '0.9rem' }}>
-                        Click the link in the email to verify your account, then come back to log in.
-                    </p>
-                    {!resendSuccess ? (
-                        <button
-                            type="button"
-                            onClick={handleResend}
-                            className="resend-link"
-                            style={{ marginTop: '1rem' }}
-                        >
-                            Resend verification email
-                        </button>
-                    ) : (
-                        <div className="auth-alert success" style={{ marginTop: '1rem' }}>
-                            Verification email resent!
-                        </div>
-                    )}
-                    <p className="auth-footer">
-                        <Link to="/login">Go to Login</Link>
-                    </p>
-                </div>
-            </div>
-        );
-    }
-
     if (step === 'details') {
         return (
             <div className="auth-page">
@@ -127,7 +88,16 @@ export default function Register() {
                         {email}
                     </p>
 
-                    {error && <div className="auth-alert error">{error}</div>}
+                    {error && (
+                        <div className="auth-alert error">
+                            {error}
+                            {error.includes('already exists') && (
+                                <span style={{ display: 'block', marginTop: '0.25rem', fontSize: '0.85rem' }}>
+                                    <Link to="/login" style={{ color: 'inherit', textDecoration: 'underline' }}>Go to login</Link>
+                                </span>
+                            )}
+                        </div>
+                    )}
 
                     <form onSubmit={handleDetailsSubmit} className="auth-form">
                         <div className="form-group">
@@ -216,16 +186,7 @@ export default function Register() {
                         )}
                     </div>
                 )}
-                {error && (
-                    <div className="auth-alert error">
-                        {error}
-                        {error.includes('already exists') && (
-                            <span style={{ display: 'block', marginTop: '0.25rem', fontSize: '0.85rem' }}>
-                                <Link to="/login" style={{ color: 'inherit', textDecoration: 'underline' }}>Go to login</Link>
-                            </span>
-                        )}
-                    </div>
-                )}
+                {error && <div className="auth-alert error">{error}</div>}
 
                 <form onSubmit={handleEmailSubmit} className="auth-form">
                     <div className="form-group">

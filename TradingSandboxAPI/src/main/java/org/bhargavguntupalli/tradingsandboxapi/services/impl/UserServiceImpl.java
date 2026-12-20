@@ -85,12 +85,9 @@ public class UserServiceImpl implements UserService {
         u.setThemePreference(Theme.LIGHT);
         u.setCashBalance(BigDecimal.valueOf(100_000.00));
         u.setRole(defaultRole);
-        u.setEmailVerified(false);
+        u.setEmailVerified(true);
 
         User saved = userRepo.save(u);
-
-        String token = createVerificationToken(saved);
-        emailService.sendVerificationEmail(saved, token);
 
         return toDto(saved);
     }
