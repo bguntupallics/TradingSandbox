@@ -9,9 +9,9 @@ terraform {
   }
 
   backend "s3" {
-    bucket         = "tradingsandbox-tf-state-899607431870"
+    bucket         = "tradingsandbox-tf-state-668112512459"
     key            = "minimal/terraform.tfstate"
-    region         = "us-east-1"
+    region         = "us-west-2"
     encrypt        = true
     dynamodb_table = "terraform-locks"
   }
@@ -99,6 +99,12 @@ resource "aws_security_group" "app" {
   }
 }
 
+# SSH key pair
+resource "aws_key_pair" "deployer" {
+  key_name   = "tradingsandbox-minimal"
+  public_key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGOJFbAYxMvntrhco7qc34Qf1ZNMuHtGfUKq94uff4X1 bharguntupalli@gmail.com"
+}
+
 # Get latest Amazon Linux 2023 AMI
 data "aws_ami" "amazon_linux" {
   most_recent = true
@@ -151,6 +157,7 @@ resource "aws_iam_instance_profile" "ec2" {
 resource "aws_instance" "app" {
   ami                    = data.aws_ami.amazon_linux.id
   instance_type          = var.instance_type
+  key_name               = aws_key_pair.deployer.key_name
   subnet_id              = data.aws_subnets.default.ids[0]
   vpc_security_group_ids = [aws_security_group.app.id]
   iam_instance_profile   = aws_iam_instance_profile.ec2.name
@@ -166,6 +173,13 @@ resource "aws_instance" "app" {
 
     # Update system
     dnf update -y
+
+    # Create 2GB swap (critical for t3.micro with 1GB RAM)
+    dd if=/dev/zero of=/swapfile bs=128M count=16
+    chmod 600 /swapfile
+    mkswap /swapfile
+    swapon /swapfile
+    echo '/swapfile swap swap defaults 0 0' >> /etc/fstab
 
     # Install Docker
     dnf install -y docker
