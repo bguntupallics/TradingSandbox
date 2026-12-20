@@ -22,6 +22,8 @@ const mockUser = {
     emailVerified: true,
     cashBalance: 100000,
     themePreference: 'dark',
+    authProvider: 'LOCAL',
+    profileComplete: true,
 };
 
 // Test component to consume the context

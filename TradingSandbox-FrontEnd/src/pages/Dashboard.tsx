@@ -5,7 +5,6 @@ import {
     fetchPendingOrders,
     cancelPendingOrder,
     fetchWatchlist,
-    addToWatchlist,
     removeFromWatchlist,
     fetchPortfolioHistory,
 } from '../services/api';
@@ -16,7 +15,6 @@ import type {
     WatchlistItem,
     PortfolioSnapshot,
 } from '../services/api';
-import type { TimePeriod } from '../services/api';
 import { useNavigate } from 'react-router-dom';
 import { Star, X } from 'lucide-react';
 import { useToast } from '../contexts/ToastContext';
