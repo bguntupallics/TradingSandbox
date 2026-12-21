@@ -3,6 +3,7 @@ package handler
 import (
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -36,11 +37,16 @@ func getUsername(r *http.Request) string {
 	return middleware.GetUsername(r.Context())
 }
 
-func handleServiceError(w http.ResponseWriter, err error) {
+func handleServiceError(w http.ResponseWriter, r *http.Request, err error) {
+	path := r.URL.Path
+	method := r.Method
+	user := getUsername(r)
+
 	switch {
 	case errors.Is(err, service.ErrNotFound):
 		respondError(w, http.StatusNotFound, "User not found")
 	case errors.Is(err, service.ErrBadCredentials):
+		slog.Warn("bad credentials", "method", method, "path", path, "user", user)
 		respondError(w, http.StatusUnauthorized, "Invalid email or password")
 	case errors.Is(err, service.ErrEmailNotVerified):
 		w.Header().Set("Content-Type", "application/json")
@@ -60,8 +66,10 @@ func handleServiceError(w http.ResponseWriter, err error) {
 	case errors.Is(err, service.ErrMarketClosed):
 		respondError(w, http.StatusConflict, err.Error())
 	case errors.Is(err, service.ErrForbidden):
+		slog.Warn("forbidden", "method", method, "path", path, "user", user, "error", err.Error())
 		respondError(w, http.StatusForbidden, err.Error())
 	default:
+		slog.Error("unexpected error", "method", method, "path", path, "user", user, "error", err.Error())
 		respondError(w, http.StatusInternalServerError, "An unexpected error occurred")
 	}
 }

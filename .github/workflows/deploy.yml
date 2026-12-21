@@ -28,6 +28,10 @@ jobs:
             git fetch origin main
             git reset --hard origin/main
 
+            # Fetch secrets from SSM Parameter Store → .env.prod
+            chmod +x infrastructure/fetch-secrets.sh
+            infrastructure/fetch-secrets.sh
+
             # Build images FIRST — if this fails, old containers keep running
             COMPOSE="docker-compose -f docker-compose.prod.yml"
             if [ -f docker-compose.cloudwatch.yml ]; then

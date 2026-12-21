@@ -19,7 +19,7 @@ func NewAccountHandler(userSvc *service.UserService) *AccountHandler {
 func (h *AccountHandler) GetProfile(w http.ResponseWriter, r *http.Request) {
 	user, err := h.userSvc.GetUserDTOByUsername(r.Context(), getUsername(r))
 	if err != nil {
-		handleServiceError(w, err)
+		handleServiceError(w, r, err)
 		return
 	}
 	respondJSON(w, http.StatusOK, user)
@@ -28,7 +28,7 @@ func (h *AccountHandler) GetProfile(w http.ResponseWriter, r *http.Request) {
 func (h *AccountHandler) GetBalance(w http.ResponseWriter, r *http.Request) {
 	user, err := h.userSvc.GetUserDTOByUsername(r.Context(), getUsername(r))
 	if err != nil {
-		handleServiceError(w, err)
+		handleServiceError(w, r, err)
 		return
 	}
 	respondJSON(w, http.StatusOK, user.CashBalance)
@@ -37,7 +37,7 @@ func (h *AccountHandler) GetBalance(w http.ResponseWriter, r *http.Request) {
 func (h *AccountHandler) GetTheme(w http.ResponseWriter, r *http.Request) {
 	user, err := h.userSvc.GetUserDTOByUsername(r.Context(), getUsername(r))
 	if err != nil {
-		handleServiceError(w, err)
+		handleServiceError(w, r, err)
 		return
 	}
 	respondJSON(w, http.StatusOK, user.ThemePreference)
@@ -51,7 +51,7 @@ func (h *AccountHandler) UpdateProfile(w http.ResponseWriter, r *http.Request) {
 	}
 	user, err := h.userSvc.UpdateProfile(r.Context(), getUsername(r), req)
 	if err != nil {
-		handleServiceError(w, err)
+		handleServiceError(w, r, err)
 		return
 	}
 	respondJSON(w, http.StatusOK, user)
@@ -65,7 +65,7 @@ func (h *AccountHandler) CreditBalance(w http.ResponseWriter, r *http.Request) {
 	}
 	user, err := h.userSvc.CreditBalance(r.Context(), getUsername(r), req.Amount)
 	if err != nil {
-		handleServiceError(w, err)
+		handleServiceError(w, r, err)
 		return
 	}
 	respondJSON(w, http.StatusOK, user)
@@ -79,7 +79,7 @@ func (h *AccountHandler) DebitBalance(w http.ResponseWriter, r *http.Request) {
 	}
 	user, err := h.userSvc.DebitBalance(r.Context(), getUsername(r), req.Amount)
 	if err != nil {
-		handleServiceError(w, err)
+		handleServiceError(w, r, err)
 		return
 	}
 	respondJSON(w, http.StatusOK, user)
@@ -88,7 +88,7 @@ func (h *AccountHandler) DebitBalance(w http.ResponseWriter, r *http.Request) {
 func (h *AccountHandler) ChangeTheme(w http.ResponseWriter, r *http.Request) {
 	user, err := h.userSvc.ToggleTheme(r.Context(), getUsername(r))
 	if err != nil {
-		handleServiceError(w, err)
+		handleServiceError(w, r, err)
 		return
 	}
 	respondJSON(w, http.StatusOK, user)
@@ -105,7 +105,7 @@ func (h *AccountHandler) CompleteProfile(w http.ResponseWriter, r *http.Request)
 		if errors.Is(err, service.ErrInvalidArgument) || errors.Is(err, service.ErrDuplicate) {
 			respondJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		} else {
-			handleServiceError(w, err)
+			handleServiceError(w, r, err)
 		}
 		return
 	}
@@ -114,7 +114,7 @@ func (h *AccountHandler) CompleteProfile(w http.ResponseWriter, r *http.Request)
 
 func (h *AccountHandler) ResetAccount(w http.ResponseWriter, r *http.Request) {
 	if err := h.userSvc.ResetAccount(r.Context(), getUsername(r)); err != nil {
-		handleServiceError(w, err)
+		handleServiceError(w, r, err)
 		return
 	}
 	respondMessage(w, http.StatusOK, "Account reset successfully. Your balance is now $100,000.00")

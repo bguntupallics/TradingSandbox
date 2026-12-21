@@ -33,7 +33,7 @@ func (h *TradeHandler) ExecuteTrade(w http.ResponseWriter, r *http.Request) {
 			// Auto-queue the order
 			queued, qErr := h.tradingSvc.QueueOrder(r.Context(), getUsername(r), req)
 			if qErr != nil {
-				handleServiceError(w, qErr)
+				handleServiceError(w, r, qErr)
 				return
 			}
 			respondJSON(w, http.StatusOK, dto.TradeResult{
@@ -44,7 +44,7 @@ func (h *TradeHandler) ExecuteTrade(w http.ResponseWriter, r *http.Request) {
 			})
 			return
 		}
-		handleServiceError(w, err)
+		handleServiceError(w, r, err)
 		return
 	}
 	respondJSON(w, http.StatusOK, result)
@@ -53,7 +53,7 @@ func (h *TradeHandler) ExecuteTrade(w http.ResponseWriter, r *http.Request) {
 func (h *TradeHandler) GetPortfolio(w http.ResponseWriter, r *http.Request) {
 	portfolio, err := h.tradingSvc.GetPortfolio(r.Context(), getUsername(r))
 	if err != nil {
-		handleServiceError(w, err)
+		handleServiceError(w, r, err)
 		return
 	}
 	respondJSON(w, http.StatusOK, portfolio)
@@ -71,7 +71,7 @@ func (h *TradeHandler) GetTradeHistory(w http.ResponseWriter, r *http.Request) {
 		}
 		result, err := h.tradingSvc.GetTradeHistoryPaginated(r.Context(), getUsername(r), page, size)
 		if err != nil {
-			handleServiceError(w, err)
+			handleServiceError(w, r, err)
 			return
 		}
 		respondJSON(w, http.StatusOK, result)
@@ -81,7 +81,7 @@ func (h *TradeHandler) GetTradeHistory(w http.ResponseWriter, r *http.Request) {
 	// Return all trades as a list
 	trades, err := h.tradingSvc.GetTradeHistoryAll(r.Context(), getUsername(r))
 	if err != nil {
-		handleServiceError(w, err)
+		handleServiceError(w, r, err)
 		return
 	}
 	respondJSON(w, http.StatusOK, trades)
@@ -90,7 +90,7 @@ func (h *TradeHandler) GetTradeHistory(w http.ResponseWriter, r *http.Request) {
 func (h *TradeHandler) GetPendingOrders(w http.ResponseWriter, r *http.Request) {
 	orders, err := h.tradingSvc.GetPendingOrders(r.Context(), getUsername(r))
 	if err != nil {
-		handleServiceError(w, err)
+		handleServiceError(w, r, err)
 		return
 	}
 	respondJSON(w, http.StatusOK, orders)
@@ -105,7 +105,7 @@ func (h *TradeHandler) CancelPendingOrder(w http.ResponseWriter, r *http.Request
 	}
 
 	if err := h.tradingSvc.CancelPendingOrder(r.Context(), getUsername(r), id); err != nil {
-		handleServiceError(w, err)
+		handleServiceError(w, r, err)
 		return
 	}
 	w.WriteHeader(http.StatusOK)
@@ -122,7 +122,7 @@ func (h *TradeHandler) GetPortfolioHistory(w http.ResponseWriter, r *http.Reques
 
 	history, err := h.snapshotSvc.GetHistory(r.Context(), getUsername(r), days)
 	if err != nil {
-		handleServiceError(w, err)
+		handleServiceError(w, r, err)
 		return
 	}
 	respondJSON(w, http.StatusOK, history)

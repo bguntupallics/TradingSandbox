@@ -23,6 +23,11 @@ func Logging(next http.Handler) http.Handler {
 
 		next.ServeHTTP(rw, r)
 
+		// Only log health checks on failure to reduce log noise
+		if r.URL.Path == "/actuator/health" && rw.status == http.StatusOK {
+			return
+		}
+
 		slog.Info("request",
 			"method", r.Method,
 			"path", r.URL.Path,

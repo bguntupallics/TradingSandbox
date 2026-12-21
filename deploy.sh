@@ -157,11 +157,9 @@ echo "🔨 Building and starting services..."
 ssh ${SERVER_USER}@${SERVER_IP} << 'ENDSSH'
 cd /opt/tradingsandbox
 
-# Check if .env.prod exists
-if [ ! -f .env.prod ]; then
-    echo "⚠️  .env.prod not found! Copy from .env.prod.example and configure."
-    exit 1
-fi
+# Fetch secrets from SSM Parameter Store → .env.prod
+chmod +x infrastructure/fetch-secrets.sh
+infrastructure/fetch-secrets.sh
 
 # Build and restart
 docker-compose -f docker-compose.prod.yml build

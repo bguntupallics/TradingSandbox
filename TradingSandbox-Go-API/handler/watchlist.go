@@ -19,7 +19,7 @@ func NewWatchlistHandler(watchlistSvc *service.WatchlistService) *WatchlistHandl
 func (h *WatchlistHandler) GetWatchlist(w http.ResponseWriter, r *http.Request) {
 	items, err := h.watchlistSvc.GetWatchlist(r.Context(), getUsername(r))
 	if err != nil {
-		handleServiceError(w, err)
+		handleServiceError(w, r, err)
 		return
 	}
 	respondJSON(w, http.StatusOK, items)
@@ -34,7 +34,7 @@ func (h *WatchlistHandler) Add(w http.ResponseWriter, r *http.Request) {
 
 	item, err := h.watchlistSvc.Add(r.Context(), getUsername(r), symbol)
 	if err != nil {
-		handleServiceError(w, err)
+		handleServiceError(w, r, err)
 		return
 	}
 	respondJSON(w, http.StatusOK, item)
@@ -48,7 +48,7 @@ func (h *WatchlistHandler) Remove(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := h.watchlistSvc.Remove(r.Context(), getUsername(r), symbol); err != nil {
-		handleServiceError(w, err)
+		handleServiceError(w, r, err)
 		return
 	}
 	w.WriteHeader(http.StatusOK)
@@ -63,7 +63,7 @@ func (h *WatchlistHandler) IsWatching(w http.ResponseWriter, r *http.Request) {
 
 	watching, err := h.watchlistSvc.IsWatching(r.Context(), getUsername(r), symbol)
 	if err != nil {
-		handleServiceError(w, err)
+		handleServiceError(w, r, err)
 		return
 	}
 	respondJSON(w, http.StatusOK, map[string]bool{"watching": watching})

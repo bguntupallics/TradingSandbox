@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"strings"
 
@@ -20,12 +21,14 @@ func JWTAuth(jwtMgr *auth.JWTManager) func(http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			token := resolveToken(r)
 			if token == "" {
+				slog.Warn("missing auth token", "method", r.Method, "path", r.URL.Path)
 				http.Error(w, `{"error":"unauthorized"}`, http.StatusUnauthorized)
 				return
 			}
 
 			claims, err := jwtMgr.ValidateToken(token)
 			if err != nil {
+				slog.Warn("invalid auth token", "method", r.Method, "path", r.URL.Path, "error", err.Error())
 				http.Error(w, `{"error":"unauthorized"}`, http.StatusUnauthorized)
 				return
 			}
@@ -95,6 +98,7 @@ func RequireRole(role string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if !HasRole(r.Context(), role) {
+				slog.Warn("forbidden: missing role", "method", r.Method, "path", r.URL.Path, "user", GetUsername(r.Context()), "required_role", role)
 				http.Error(w, `{"error":"forbidden"}`, http.StatusForbidden)
 				return
 			}

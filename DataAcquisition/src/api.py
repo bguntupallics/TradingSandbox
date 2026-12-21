@@ -72,8 +72,10 @@ API_KEY_NAME = "X-ACCESS-KEY"
 api_key_header = APIKeyHeader(name=API_KEY_NAME, auto_error=False)
 
 
-def verify_api_key(provided_key: str = Security(api_key_header)):
+def verify_api_key(request: Request = None, provided_key: str = Security(api_key_header)):
+    client_ip = request.client.host if request else "unknown"
     if not provided_key:
+        logger.warning("Missing API key from %s", client_ip)
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Missing API key")
 
     # compute SHA256 hex of what the client gave us
@@ -83,6 +85,7 @@ def verify_api_key(provided_key: str = Security(api_key_header)):
     if hmac.compare_digest(provided_hash, ACCESS_KEY_HASH):
         return provided_key
 
+    logger.warning("Invalid API key from %s", client_ip)
     raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid API key")
 
 

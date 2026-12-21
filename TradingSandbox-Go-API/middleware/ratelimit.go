@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"encoding/json"
+	"log/slog"
 	"net"
 	"net/http"
 	"strings"
@@ -64,6 +65,7 @@ func (rl *RateLimiter) Handler(next http.Handler) http.Handler {
 		}
 
 		if int(entry.count.Load()) > rl.maxRequests {
+			slog.Warn("rate limit exceeded", "ip", clientIP, "method", r.Method, "path", r.URL.Path)
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusTooManyRequests)
 			json.NewEncoder(w).Encode(map[string]string{
