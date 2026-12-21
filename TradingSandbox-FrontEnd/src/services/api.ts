@@ -57,7 +57,7 @@ export interface PaginatedResponse<T> {
 }
 
 // Time period types and API function
-export type TimePeriod = '1D' | '1W' | '1M' | '3M' | '6M' | '1Y';
+export type TimePeriod = '1D' | '1W' | '1M' | '3M' | '6M' | '1Y' | '5Y';
 
 export interface PriceData {
     symbol: string;

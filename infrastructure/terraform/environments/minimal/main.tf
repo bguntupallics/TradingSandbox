@@ -147,6 +147,25 @@ resource "aws_iam_role_policy_attachment" "ssm" {
   policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
 }
 
+resource "aws_iam_role_policy" "cloudwatch_logs" {
+  name = "cloudwatch-logs"
+  role = aws_iam_role.ec2.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect = "Allow"
+      Action = [
+        "logs:CreateLogGroup",
+        "logs:CreateLogStream",
+        "logs:PutLogEvents",
+        "logs:DescribeLogStreams"
+      ]
+      Resource = "arn:aws:logs:${var.aws_region}:*:log-group:/tradingsandbox/*"
+    }]
+  })
+}
+
 resource "aws_iam_instance_profile" "ec2" {
   name = "tradingsandbox-minimal-ec2"
   role = aws_iam_role.ec2.name
@@ -199,6 +218,12 @@ resource "aws_instance" "app" {
     # Create app directory
     mkdir -p /opt/tradingsandbox
     chown ec2-user:ec2-user /opt/tradingsandbox
+
+    # Install health watchdog cron (runs every 2 minutes)
+    cat > /etc/cron.d/tradingsandbox-watchdog << 'CRON'
+*/2 * * * * root /opt/tradingsandbox/infrastructure/health-check.sh
+CRON
+    chmod 644 /etc/cron.d/tradingsandbox-watchdog
 
     # Log completion
     echo "Setup complete" > /var/log/user-data-complete.log

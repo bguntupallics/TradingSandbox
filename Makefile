@@ -1,4 +1,4 @@
-.PHONY: help build build-api build-frontend build-data run-api run-frontend run-data run-all test test-api test-frontend test-data clean clean-api clean-frontend clean-data install setup db-start db-stop db-reset
+.PHONY: help build build-api build-frontend build-data run-api run-frontend run-data run-all test test-api test-frontend test-data test-integration clean clean-api clean-frontend clean-data install setup db-start db-stop db-reset
 
 # Load configuration
 include bb.config
@@ -37,9 +37,9 @@ build: ## Build all services (no tests)
 	@$(MAKE) build-data
 	@echo "$(GREEN)[SUCCESS]$(NC) All services built successfully!"
 
-build-api: ## Build API service
-	@echo "$(BLUE)[INFO]$(NC) Building API (Maven)..."
-	@cd $(API_DIR) && ./mvnw clean package $(MAVEN_OPTS)
+build-api: ## Build API service (Go)
+	@echo "$(BLUE)[INFO]$(NC) Building API (Go)..."
+	@cd $(API_DIR) && go build -o bin/api .
 	@echo "$(GREEN)[SUCCESS]$(NC) API build complete"
 
 build-frontend: ## Build Frontend service (npm install)
@@ -71,10 +71,10 @@ run-api: ## Run API service
 	@if [ -f "$(ENV_FILE)" ]; then \
 		echo "$(BLUE)[INFO]$(NC) Loading environment from $(ENV_FILE)"; \
 		set -a && . $(ENV_FILE) && set +a && \
-		cd $(API_DIR) && ./mvnw spring-boot:run -Dspring-boot.run.profiles=$(SPRING_PROFILE); \
+		cd $(API_DIR) && go run .; \
 	else \
 		echo "$(YELLOW)[WARN]$(NC) No .env found at $(ENV_FILE) — run 'make setup' first"; \
-		cd $(API_DIR) && ./mvnw spring-boot:run -Dspring-boot.run.profiles=$(SPRING_PROFILE); \
+		cd $(API_DIR) && go run .; \
 	fi
 
 run-frontend: ## Run Frontend dev server
@@ -110,9 +110,9 @@ test-api: ## Run API tests
 	@if [ -f "$(ENV_FILE)" ]; then \
 		echo "$(BLUE)[INFO]$(NC) Loading environment from $(ENV_FILE)"; \
 		set -a && . $(ENV_FILE) && set +a && \
-		cd $(API_DIR) && ./mvnw test; \
+		cd $(API_DIR) && go test ./...; \
 	else \
-		cd $(API_DIR) && ./mvnw test; \
+		cd $(API_DIR) && go test ./...; \
 	fi
 	@echo "$(GREEN)[SUCCESS]$(NC) API tests complete"
 
@@ -122,6 +122,9 @@ test-frontend: ## Run Frontend tests and linter
 	@echo "$(BLUE)[INFO]$(NC) Running Frontend linter..."
 	@cd $(FRONTEND_DIR) && npm run lint
 	@echo "$(GREEN)[SUCCESS]$(NC) Frontend tests and lint complete"
+
+test-integration: ## Run Go API integration tests (auto-starts services)
+	@./builder test-integration
 
 test-data: ## Run DataAcquisition tests
 	@echo "$(BLUE)[INFO]$(NC) Running DataAcquisition tests..."
@@ -147,7 +150,7 @@ clean: ## Clean all build artifacts
 
 clean-api: ## Clean API build artifacts
 	@echo "$(BLUE)[INFO]$(NC) Cleaning API..."
-	@cd $(API_DIR) && ./mvnw clean
+	@cd $(API_DIR) && rm -rf bin/
 	@echo "$(GREEN)[SUCCESS]$(NC) API cleaned"
 
 clean-frontend: ## Clean Frontend build artifacts
@@ -165,7 +168,7 @@ clean-data: ## Clean DataAcquisition artifacts
 
 install: ## Install dependencies for all services
 	@echo "$(BLUE)[INFO]$(NC) Installing dependencies for all services..."
-	@cd $(API_DIR) && ./mvnw dependency:resolve
+	@cd $(API_DIR) && go mod download
 	@cd $(FRONTEND_DIR) && npm install
 	@cd $(DATA_DIR) && \
 		if [ ! -d "$(PYTHON_VENV_DIR)" ]; then \

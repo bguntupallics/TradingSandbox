@@ -17,6 +17,7 @@ const PERIOD_LABELS: Record<TimePeriod, string> = {
     '3M': 'Past 3 Months',
     '6M': 'Past 6 Months',
     '1Y': 'Past Year',
+    '5Y': 'Past 5 Years',
 };
 
 interface StockChartProps {

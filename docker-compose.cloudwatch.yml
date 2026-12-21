@@ -1,0 +1,45 @@
+version: '3.8'
+
+# CloudWatch Logs override — use with:
+#   docker-compose -f docker-compose.prod.yml -f docker-compose.cloudwatch.yml up -d
+#
+# Prerequisites:
+#   1. EC2 IAM role has CloudWatch Logs permissions (terraform apply)
+#   2. AWS region is set via AWS_REGION env var or EC2 instance metadata
+
+services:
+  api:
+    logging:
+      driver: "awslogs"
+      options:
+        awslogs-region: "${AWS_REGION:-us-west-2}"
+        awslogs-group: "/tradingsandbox/api"
+        awslogs-stream: "api-${HOSTNAME:-default}"
+        awslogs-create-group: "true"
+
+  data-acq:
+    logging:
+      driver: "awslogs"
+      options:
+        awslogs-region: "${AWS_REGION:-us-west-2}"
+        awslogs-group: "/tradingsandbox/data-acq"
+        awslogs-stream: "data-acq-${HOSTNAME:-default}"
+        awslogs-create-group: "true"
+
+  db:
+    logging:
+      driver: "awslogs"
+      options:
+        awslogs-region: "${AWS_REGION:-us-west-2}"
+        awslogs-group: "/tradingsandbox/db"
+        awslogs-stream: "db-${HOSTNAME:-default}"
+        awslogs-create-group: "true"
+
+  frontend:
+    logging:
+      driver: "awslogs"
+      options:
+        awslogs-region: "${AWS_REGION:-us-west-2}"
+        awslogs-group: "/tradingsandbox/frontend"
+        awslogs-stream: "frontend-${HOSTNAME:-default}"
+        awslogs-create-group: "true"

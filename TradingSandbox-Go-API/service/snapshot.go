@@ -85,7 +85,7 @@ func (s *SnapshotService) GetHistory(ctx context.Context, username string, days 
 	result := make([]dto.PortfolioSnapshotDTO, len(snaps))
 	for i, snap := range snaps {
 		result[i] = dto.PortfolioSnapshotDTO{
-			SnapshotDate:  snap.SnapshotDate.Format("2006-01-02"),
+			Date:          snap.SnapshotDate.Format("2006-01-02"),
 			TotalValue:    snap.TotalValue,
 			CashBalance:   snap.CashBalance,
 			HoldingsValue: snap.HoldingsValue,

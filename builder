@@ -17,10 +17,9 @@ else
     API_PORT=8080
     FRONTEND_PORT=5173
     DATA_PORT=8000
-    API_DIR="TradingSandboxAPI"
+    API_DIR="TradingSandbox-Go-API"
     FRONTEND_DIR="TradingSandbox-FrontEnd"
     DATA_DIR="DataAcquisition"
-    SPRING_PROFILE="dev"
     VITE_HOST="localhost"
     UVICORN_RELOAD="--reload"
     PYTHON_VENV_DIR="venv"
@@ -88,11 +87,15 @@ load_data_env() {
 
 # Build commands
 build_api() {
-    log_info "Building API (Maven)..."
+    log_info "Building API (Go)..."
     cd "$SCRIPT_DIR/$API_DIR"
-    ./mvnw clean package ${MAVEN_OPTS:--DskipTests}
+    if [ -n "$GO_BUILD_FLAGS" ]; then
+        go build $GO_BUILD_FLAGS -o bin/api .
+    else
+        go build -o bin/api .
+    fi
     cd "$SCRIPT_DIR"
-    log_success "API build complete"
+    log_success "API build complete (bin/api)"
 }
 
 build_frontend() {
@@ -113,19 +116,25 @@ build_data() {
         # Remove incomplete venv if it exists
         [ -d "$PYTHON_VENV_DIR" ] && rm -rf "$PYTHON_VENV_DIR"
 
-        # Try to create venv
-        if ! python3 -m venv "$PYTHON_VENV_DIR"; then
+        # Try uv first, then fall back to python3 -m venv
+        if command -v uv &>/dev/null; then
+            uv venv --python 3.12 "$PYTHON_VENV_DIR"
+        elif ! python3 -m venv "$PYTHON_VENV_DIR"; then
             log_error "Failed to create virtual environment."
-            log_error "You may need to install python3-venv:"
-            log_error "  sudo apt install python3.12-venv"
+            log_error "Install uv (recommended): curl -LsSf https://astral.sh/uv/install.sh | sh"
             cd "$SCRIPT_DIR"
             return 1
         fi
     fi
 
-    source "$PYTHON_VENV_DIR/bin/activate"
-    pip install -q -r requirements.txt
-    deactivate
+    # Use uv pip if available (works even without pip in the venv)
+    if command -v uv &>/dev/null; then
+        uv pip install --python "$PYTHON_VENV_DIR/bin/python" -q -r requirements.txt
+    else
+        source "$PYTHON_VENV_DIR/bin/activate"
+        pip install -q -r requirements.txt
+        deactivate
+    fi
     cd "$SCRIPT_DIR"
     log_success "DataAcquisition setup complete"
 }
@@ -164,7 +173,7 @@ run_api() {
     log_info "Running API on port $API_PORT..."
     load_env
     cd "$SCRIPT_DIR/$API_DIR"
-    ./mvnw spring-boot:run -Dspring-boot.run.profiles="$SPRING_PROFILE"
+    go run .
 }
 
 run_frontend() {
@@ -264,7 +273,7 @@ run_all() {
     # Start API in background
     log_info "Starting API..."
     cd "$SCRIPT_DIR/$API_DIR"
-    ./mvnw spring-boot:run -Dspring-boot.run.profiles="$SPRING_PROFILE" &
+    go run . &
     API_PID=$!
     PIDS+=($API_PID)
     cd "$SCRIPT_DIR"
@@ -276,7 +285,7 @@ run_all() {
     fi
     log_info "API process started (PID: $API_PID)"
 
-    if ! wait_for_health "http://localhost:$API_PORT/actuator/health" "API" 60; then
+    if ! wait_for_health "http://localhost:$API_PORT/actuator/health" "API" 15; then
         cleanup_on_failure
     fi
 
@@ -384,10 +393,10 @@ setup() {
 
     echo -e "${BLUE}Checking prerequisites...${NC}"
 
-    if command -v java &>/dev/null; then
-        log_success "Java: $(java -version 2>&1 | head -1)"
+    if command -v go &>/dev/null; then
+        log_success "Go: $(go version)"
     else
-        log_error "Java not found (need JDK 17+)"
+        log_error "Go not found (need Go 1.23+)"
         missing=1
     fi
 
@@ -417,9 +426,15 @@ setup() {
     if [ -f "$ENV_FILE" ]; then
         log_info "API .env already exists at $ENV_FILE"
     else
-        log_info "Creating API .env from template..."
-        cp "$SCRIPT_DIR/.env.example" "$ENV_FILE"
-        log_success "Created $ENV_FILE — edit it with your settings"
+        local example_env="$SCRIPT_DIR/$API_DIR/.env.example"
+        if [ -f "$example_env" ]; then
+            log_info "Creating API .env from template..."
+            cp "$example_env" "$ENV_FILE"
+            log_success "Created $ENV_FILE — edit it with your settings"
+        else
+            log_warn "No .env.example found at $example_env"
+            log_warn "Create $ENV_FILE manually with your environment variables"
+        fi
     fi
 
     # Check/create DataAcquisition .env
@@ -477,7 +492,7 @@ test_api() {
     log_info "Running API tests..."
     load_env
     cd "$SCRIPT_DIR/$API_DIR"
-    ./mvnw test
+    go test ./...
     cd "$SCRIPT_DIR"
     log_success "API tests complete"
 }
@@ -509,6 +524,87 @@ test_data() {
     log_success "DataAcquisition tests complete"
 }
 
+test_integration() {
+    log_info "Running Go API integration tests..."
+    load_env
+    load_data_env
+
+    local STARTED_DB=false
+    local STARTED_DATA=false
+    local STARTED_API=false
+    local INT_PIDS=()
+
+    _int_cleanup() {
+        log_info "Stopping services started for integration tests..."
+        for pid in "${INT_PIDS[@]}"; do
+            kill "$pid" 2>/dev/null || true
+            wait "$pid" 2>/dev/null || true
+        done
+    }
+
+    # 1. Postgres
+    if ! lsof -ti:${DB_PORT:-5432} >/dev/null 2>&1; then
+        log_info "Starting PostgreSQL..."
+        db_start
+        STARTED_DB=true
+    else
+        log_info "PostgreSQL already running"
+    fi
+
+    # 2. FastAPI
+    if ! curl -sf http://localhost:${DATA_PORT:-8000}/health >/dev/null 2>&1; then
+        log_info "Starting DataAcquisition..."
+        cd "$SCRIPT_DIR/$DATA_DIR"
+        source "$PYTHON_VENV_DIR/bin/activate"
+        uvicorn src.api:app --host 0.0.0.0 --port "$DATA_PORT" &
+        INT_PIDS+=($!)
+        STARTED_DATA=true
+        deactivate
+        cd "$SCRIPT_DIR"
+
+        if ! wait_for_health "http://localhost:$DATA_PORT/health" "DataAcquisition" 30; then
+            _int_cleanup
+            exit 1
+        fi
+    else
+        log_info "DataAcquisition already running"
+    fi
+
+    # 3. Go API
+    if ! curl -sf http://localhost:${API_PORT:-8080}/actuator/health >/dev/null 2>&1; then
+        log_info "Starting Go API..."
+        cd "$SCRIPT_DIR/$API_DIR"
+        go run . &
+        INT_PIDS+=($!)
+        STARTED_API=true
+        cd "$SCRIPT_DIR"
+
+        if ! wait_for_health "http://localhost:$API_PORT/actuator/health" "API" 15; then
+            _int_cleanup
+            exit 1
+        fi
+    else
+        log_info "Go API already running"
+    fi
+
+    log_info "All services ready — running tests..."
+
+    local TEST_PASSED=true
+    cd "$SCRIPT_DIR/$API_DIR"
+    if ! go test -tags integration -v -count=1 .; then
+        TEST_PASSED=false
+    fi
+    cd "$SCRIPT_DIR"
+
+    _int_cleanup
+
+    if [ "$TEST_PASSED" = "false" ]; then
+        log_error "Integration tests failed!"
+        exit 1
+    fi
+    log_success "Integration tests passed!"
+}
+
 test_all() {
     log_info "Running all tests..."
     test_api
@@ -521,7 +617,7 @@ test_all() {
 clean_api() {
     log_info "Cleaning API..."
     cd "$SCRIPT_DIR/$API_DIR"
-    ./mvnw clean
+    rm -rf bin/
     cd "$SCRIPT_DIR"
     log_success "API cleaned"
 }
@@ -566,25 +662,26 @@ SETUP:
 
 BUILD COMMANDS:
   build              Build all services (no tests)
-  build-api          Build API only
+  build-api          Build Go API binary
   build-frontend     Build Frontend only (npm install)
   build-data         Setup DataAcquisition venv + deps
 
 RUN COMMANDS:
-  run-api            Run API service
+  run-api            Run API service (go run)
   run-frontend       Run Frontend dev server
   run-data           Run DataAcquisition service
   run-all            Run all services concurrently
 
 TEST COMMANDS:
   test               Run all tests
-  test-api           Run API tests
+  test-api           Run API tests (go test)
   test-frontend      Run Frontend tests and lint
   test-data          Run DataAcquisition tests
+  test-integration   Run Go API integration tests (auto-starts services)
 
 CLEAN COMMANDS:
   clean              Clean all build artifacts
-  clean-api          Clean API only
+  clean-api          Clean API binary
   clean-frontend     Clean Frontend only
   clean-data         Clean DataAcquisition only
 
@@ -662,6 +759,9 @@ case "$1" in
     test-data)
         test_data
         ;;
+    test-integration)
+        test_integration
+        ;;
 
     # Clean commands
     clean)
@@ -684,7 +784,6 @@ case "$1" in
         echo "Frontend Port: $FRONTEND_PORT"
         echo "Data Port: $DATA_PORT"
         echo "Database: $DB_HOST:$DB_PORT/$DB_NAME"
-        echo "Spring Profile: $SPRING_PROFILE"
         echo "API Env File: $ENV_FILE"
         echo "Data Env File: $DATA_DIR/.env"
         echo "Frontend Env File: $FRONTEND_DIR/.env"
@@ -705,7 +804,7 @@ case "$1" in
             echo "  Not running"
         fi
 
-        echo -e "\n${BLUE}API (Spring Boot):${NC}"
+        echo -e "\n${BLUE}API (Go):${NC}"
         if lsof -ti:${API_PORT:-8080} >/dev/null 2>&1; then
             echo "  Running on port ${API_PORT:-8080}"
         else
@@ -769,9 +868,9 @@ case "$1" in
             return 0
         }
 
-        log_info "Stopping API (Spring Boot)..."
-        pkill -9 -f "spring-boot:run" 2>/dev/null || true
-        pkill -9 -f "TradingSandboxAPI" 2>/dev/null || true
+        log_info "Stopping API (Go)..."
+        pkill -9 -f "tradingsandbox-go-api" 2>/dev/null || true
+        pkill -9 -f "go run.*TradingSandbox-Go-API" 2>/dev/null || true
         kill_port ${API_PORT:-8080} "API"
 
         log_info "Stopping Frontend (Vite)..."

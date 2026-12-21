@@ -33,6 +33,11 @@ func main() {
 		os.Exit(1)
 	}
 
+	// Use JSON logging in production for CloudWatch Logs Insights
+	if cfg.AppEnv == "prod" {
+		slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
+	}
+
 	// Connect to database
 	database, err := db.Connect(cfg)
 	if err != nil {

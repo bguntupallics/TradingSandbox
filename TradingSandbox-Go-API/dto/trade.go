@@ -66,7 +66,7 @@ type PendingOrderDTO struct {
 }
 
 type PortfolioSnapshotDTO struct {
-	SnapshotDate  string          `json:"snapshotDate"`
+	Date          string          `json:"date"`
 	TotalValue    decimal.Decimal `json:"totalValue"`
 	CashBalance   decimal.Decimal `json:"cashBalance"`
 	HoldingsValue decimal.Decimal `json:"holdingsValue"`

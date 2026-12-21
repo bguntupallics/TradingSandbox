@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -121,7 +122,8 @@ func (h *PriceHandler) MarketStatus(w http.ResponseWriter, r *http.Request) {
 		respondError(w, http.StatusInternalServerError, "Failed to fetch market status")
 		return
 	}
-	respondJSON(w, http.StatusOK, result)
+	// Convert to camelCase response matching Spring Boot's Jackson output
+	respondJSON(w, http.StatusOK, result.ToResponse())
 }
 
 func (h *PriceHandler) GetByPeriod(w http.ResponseWriter, r *http.Request) {
@@ -133,7 +135,7 @@ func (h *PriceHandler) GetByPeriod(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	tp, ok := dto.TimePeriods[period]
+	tp, ok := dto.TimePeriods[strings.ToUpper(period)]
 	if !ok {
 		w.WriteHeader(http.StatusBadRequest)
 		return
@@ -158,7 +160,7 @@ func (h *PriceHandler) SearchStocks(w http.ResponseWriter, r *http.Request) {
 	}
 	result, err := h.priceSvc.SearchStocks(r.Context(), query, limit)
 	if err != nil {
-		respondJSON(w, http.StatusOK, dto.StockSearchResultDTO{Results: []dto.StockSuggestionDTO{}})
+		respondJSON(w, http.StatusOK, dto.StockSearchResultDTO{Suggestions: []dto.StockSuggestionDTO{}})
 		return
 	}
 	respondJSON(w, http.StatusOK, result)

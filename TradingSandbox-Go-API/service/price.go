@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"sort"
 	"sync"
 	"time"
 
@@ -17,11 +18,21 @@ import (
 	"github.com/bhargavguntupalli/tradingsandbox-go-api/repo"
 )
 
+var nyLoc *time.Location
+
+func init() {
+	var err error
+	nyLoc, err = time.LoadLocation("America/New_York")
+	if err != nil {
+		panic("failed to load America/New_York timezone: " + err.Error())
+	}
+}
+
 type PriceService struct {
-	baseURL    string
-	accessKey  string
-	client     *http.Client
-	priceRepo  *repo.DailyPriceRepo
+	baseURL   string
+	accessKey string
+	client    *http.Client
+	priceRepo *repo.DailyPriceRepo
 
 	// Market status cache (5-second TTL)
 	statusMu      sync.Mutex
@@ -107,11 +118,11 @@ func (s *PriceService) SearchStocks(ctx context.Context, query string, limit int
 	body, err := s.doGet(ctx, path)
 	if err != nil {
 		slog.Warn("stock search failed", "err", err)
-		return &dto.StockSearchResultDTO{Results: []dto.StockSuggestionDTO{}}, nil
+		return &dto.StockSearchResultDTO{Suggestions: []dto.StockSuggestionDTO{}}, nil
 	}
 	var result dto.StockSearchResultDTO
 	if err := json.Unmarshal(body, &result); err != nil {
-		return &dto.StockSearchResultDTO{Results: []dto.StockSuggestionDTO{}}, nil
+		return &dto.StockSearchResultDTO{Suggestions: []dto.StockSuggestionDTO{}}, nil
 	}
 	return &result, nil
 }
@@ -119,12 +130,15 @@ func (s *PriceService) SearchStocks(ctx context.Context, query string, limit int
 func (s *PriceService) ValidateSymbol(ctx context.Context, symbol string) (*dto.StockValidationDTO, error) {
 	body, err := s.doGet(ctx, "/validate/"+symbol)
 	if err != nil {
-		return &dto.StockValidationDTO{Valid: false, Symbol: symbol, Message: "Symbol not found"}, nil
+		result := dto.StockValidationInvalid("Stock symbol '" + symbol + "' not found or is not tradable")
+		return &result, nil
 	}
-	var result dto.StockValidationDTO
-	if err := json.Unmarshal(body, &result); err != nil {
-		return &dto.StockValidationDTO{Valid: false, Symbol: symbol, Message: "Validation error"}, nil
+	var raw dto.StockValidationFastAPI
+	if err := json.Unmarshal(body, &raw); err != nil {
+		result := dto.StockValidationInvalid("Validation error")
+		return &result, nil
 	}
+	result := dto.StockValidationValid(raw.Symbol, raw.Name, raw.Exchange)
 	return &result, nil
 }
 
@@ -133,23 +147,88 @@ func (s *PriceService) GetCompanyInfo(ctx context.Context, symbol string) (*dto.
 	if err != nil {
 		return nil, fmt.Errorf("company info not found for %s", symbol)
 	}
-	var result dto.CompanyInfoDTO
-	if err := json.Unmarshal(body, &result); err != nil {
+	var raw dto.CompanyInfoFastAPI
+	if err := json.Unmarshal(body, &raw); err != nil {
 		return nil, err
 	}
+	result := raw.ToDTO()
 	return &result, nil
 }
 
-func (s *PriceService) FindByPeriod(ctx context.Context, symbol string, period dto.TimePeriod) ([]dto.PriceDataDTO, error) {
-	path := fmt.Sprintf("/bars/%s?timeframe=%s&days_back=%d", symbol, period.Timeframe, period.DaysBack)
+// fetchBars calls FastAPI /bars/{symbol} and extracts the bars list from the wrapper.
+func (s *PriceService) fetchBars(ctx context.Context, symbol, timeframe, startDate, endDate string) ([]dto.BarDTO, error) {
+	path := fmt.Sprintf("/bars/%s?start_date=%s&end_date=%s&timeframe=%s",
+		symbol, startDate, endDate, timeframe)
 	body, err := s.doGet(ctx, path)
 	if err != nil {
 		return nil, err
 	}
-	var result []dto.PriceDataDTO
-	if err := json.Unmarshal(body, &result); err != nil {
+	var barData dto.BarDataDTO
+	if err := json.Unmarshal(body, &barData); err != nil {
 		return nil, err
 	}
+	bars := barData.Bars[symbol]
+	if bars == nil {
+		return []dto.BarDTO{}, nil
+	}
+	return bars, nil
+}
+
+func (s *PriceService) FindByPeriod(ctx context.Context, symbol string, period dto.TimePeriod) ([]dto.PriceDataDTO, error) {
+	now := time.Now().In(nyLoc)
+	var start time.Time
+
+	if period.Label == "1D" {
+		// For intraday, start from market open (9:30 AM) today
+		start = time.Date(now.Year(), now.Month(), now.Day(), 9, 30, 0, 0, nyLoc)
+	} else {
+		start = now.AddDate(0, 0, -period.DaysBack)
+	}
+
+	// Spring Boot uses end = now.toLocalDate().plusDays(1)
+	end := now.AddDate(0, 0, 1)
+
+	bars, err := s.fetchBars(ctx, symbol, period.Timeframe, start.Format("2006-01-02"), end.Format("2006-01-02"))
+	if err != nil {
+		return []dto.PriceDataDTO{}, nil
+	}
+
+	// Transform bars into Spring Boot's PriceDataDto format: {symbol, timestamp, dateLabel, closingPrice}
+	result := make([]dto.PriceDataDTO, 0, len(bars))
+	for _, bar := range bars {
+		t, err := time.Parse(time.RFC3339, bar.Timestamp)
+		if err != nil {
+			t, err = time.Parse("2006-01-02T15:04:05Z", bar.Timestamp)
+			if err != nil {
+				t, err = time.Parse("2006-01-02T15:04:05", bar.Timestamp)
+				if err != nil {
+					continue
+				}
+			}
+		}
+
+		// Format dateLabel in America/New_York timezone, same as Spring Boot
+		nyTime := t.In(nyLoc)
+		var dateLabel string
+		if period.Label == "1D" {
+			dateLabel = nyTime.Format("3:04 PM")
+		} else {
+			dateLabel = fmt.Sprintf("%d/%d", nyTime.Month(), nyTime.Day())
+		}
+
+		result = append(result, dto.PriceDataDTO{
+			Symbol:       symbol,
+			Timestamp:    bar.Timestamp,
+			DateLabel:    dateLabel,
+			ClosingPrice: decimal.NewFromFloat(bar.Close),
+		})
+	}
+
+	// Sort by timestamp ascending
+	sort.Slice(result, func(i, j int) bool {
+		return result[i].Timestamp < result[j].Timestamp
+	})
+
 	return result, nil
 }
 
@@ -168,30 +247,24 @@ func (s *PriceService) FindOne(ctx context.Context, symbol string, date time.Tim
 	}
 
 	// Fetch from FastAPI
-	path := fmt.Sprintf("/bars/%s?timeframe=1Day&days_back=1&start=%s&end=%s",
-		symbol, date.Format("2006-01-02"), date.Format("2006-01-02"))
-	body, err := s.doGet(ctx, path)
-	if err != nil {
+	dateStr := date.Format("2006-01-02")
+	bars, err := s.fetchBars(ctx, symbol, "1Day", dateStr, dateStr)
+	if err != nil || len(bars) == 0 {
 		return nil, nil // graceful fallback
-	}
-
-	var bars []dto.PriceDataDTO
-	if err := json.Unmarshal(body, &bars); err != nil || len(bars) == 0 {
-		return nil, nil
 	}
 
 	// Cache in DB
 	dp = &model.DailyPrice{
 		Symbol:       symbol,
 		Date:         date,
-		ClosingPrice: bars[0].Close,
+		ClosingPrice: decimal.NewFromFloat(bars[0].Close),
 	}
 	_ = s.priceRepo.BatchInsert(ctx, []model.DailyPrice{*dp})
 
 	return &dto.DailyPriceDTO{
 		Symbol:       symbol,
 		Date:         date.Format("2006-01-02"),
-		ClosingPrice: bars[0].Close,
+		ClosingPrice: dp.ClosingPrice,
 	}, nil
 }
 
@@ -220,37 +293,34 @@ func (s *PriceService) FindRange(ctx context.Context, symbol string, start, end 
 	}
 
 	if needFetch {
-		// Fetch from FastAPI
-		days := int(end.Sub(start).Hours()/24) + 1
-		path := fmt.Sprintf("/bars/%s?timeframe=1Day&days_back=%d", symbol, days)
-		body, err := s.doGet(ctx, path)
-		if err == nil {
-			var bars []dto.PriceDataDTO
-			if json.Unmarshal(body, &bars) == nil && len(bars) > 0 {
-				toInsert := make([]model.DailyPrice, 0, len(bars))
-				for _, bar := range bars {
-					t, err := time.Parse("2006-01-02T15:04:05Z", bar.Timestamp)
+		bars, err := s.fetchBars(ctx, symbol, "1Day", start.Format("2006-01-02"), end.Format("2006-01-02"))
+		if err == nil && len(bars) > 0 {
+			toInsert := make([]model.DailyPrice, 0, len(bars))
+			for _, bar := range bars {
+				t, err := time.Parse(time.RFC3339, bar.Timestamp)
+				if err != nil {
+					t, err = time.Parse("2006-01-02T15:04:05Z", bar.Timestamp)
 					if err != nil {
 						t, err = time.Parse("2006-01-02", bar.Timestamp)
 						if err != nil {
 							continue
 						}
 					}
-					toInsert = append(toInsert, model.DailyPrice{
-						Symbol:       symbol,
-						Date:         t,
-						ClosingPrice: bar.Close,
-					})
 				}
-				if len(toInsert) > 0 {
-					_ = s.priceRepo.BatchInsert(ctx, toInsert)
-				}
+				toInsert = append(toInsert, model.DailyPrice{
+					Symbol:       symbol,
+					Date:         t,
+					ClosingPrice: decimal.NewFromFloat(bar.Close),
+				})
+			}
+			if len(toInsert) > 0 {
+				_ = s.priceRepo.BatchInsert(ctx, toInsert)
+			}
 
-				// Re-query DB for complete range
-				cached, err = s.priceRepo.FindBySymbolAndDateRange(ctx, symbol, start, end)
-				if err != nil {
-					return nil, err
-				}
+			// Re-query DB for complete range
+			cached, err = s.priceRepo.FindBySymbolAndDateRange(ctx, symbol, start, end)
+			if err != nil {
+				return nil, err
 			}
 		}
 	}
