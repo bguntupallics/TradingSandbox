@@ -1,0 +1,68 @@
+package service
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/bhargavguntupalli/tradingsandbox-go-api/auth"
+	"github.com/bhargavguntupalli/tradingsandbox-go-api/model"
+	"github.com/bhargavguntupalli/tradingsandbox-go-api/repo"
+)
+
+type AuthService struct {
+	userRepo *repo.UserRepo
+	roleRepo *repo.RoleRepo
+	jwt      *auth.JWTManager
+}
+
+func NewAuthService(userRepo *repo.UserRepo, roleRepo *repo.RoleRepo, jwt *auth.JWTManager) *AuthService {
+	return &AuthService{userRepo: userRepo, roleRepo: roleRepo, jwt: jwt}
+}
+
+// Login authenticates by email + password and returns a JWT token string.
+func (s *AuthService) Login(ctx context.Context, email, password string) (string, error) {
+	user, err := s.userRepo.FindByEmail(ctx, email)
+	if err != nil {
+		return "", fmt.Errorf("finding user: %w", err)
+	}
+	if user == nil {
+		return "", ErrBadCredentials
+	}
+
+	if !user.EmailVerified {
+		return "", ErrEmailNotVerified
+	}
+
+	if user.Password == nil || !auth.CheckPassword(*user.Password, password) {
+		return "", ErrBadCredentials
+	}
+
+	role, err := s.roleRepo.FindByName(ctx, "")
+	if err == nil && role == nil {
+		// fallback: load role by ID
+	}
+
+	roleName := s.getRoleName(ctx, user.RoleID)
+	token, err := s.jwt.GenerateToken(user.Username, []string{roleName})
+	if err != nil {
+		return "", fmt.Errorf("generating token: %w", err)
+	}
+
+	return token, nil
+}
+
+func (s *AuthService) GenerateTokenForUser(ctx context.Context, user *model.User) (string, error) {
+	roleName := s.getRoleName(ctx, user.RoleID)
+	return s.jwt.GenerateToken(user.Username, []string{roleName})
+}
+
+func (s *AuthService) getRoleName(ctx context.Context, roleID int64) string {
+	// Try ROLE_ADMIN first, then ROLE_USER
+	for _, name := range []string{model.RoleAdmin, model.RoleUser} {
+		role, err := s.roleRepo.FindByName(ctx, name)
+		if err == nil && role != nil && role.ID == roleID {
+			return name
+		}
+	}
+	return model.RoleUser
+}
