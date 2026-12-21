@@ -15,6 +15,7 @@ const (
 	pongWait       = 60 * time.Second
 	pingPeriod     = (pongWait * 9) / 10
 	sendBufferSize = 64
+	maxMessageSize = 512 // client messages are small JSON
 )
 
 // Client wraps a single WebSocket connection.
@@ -24,7 +25,7 @@ type Client struct {
 	send chan []byte
 
 	mu          sync.RWMutex
-	Subscriptions map[string]bool
+	subscriptions map[string]bool
 }
 
 func NewClient(hub *Hub, conn *websocket.Conn) *Client {
@@ -32,7 +33,7 @@ func NewClient(hub *Hub, conn *websocket.Conn) *Client {
 		hub:           hub,
 		conn:          conn,
 		send:          make(chan []byte, sendBufferSize),
-		Subscriptions: make(map[string]bool),
+		subscriptions: make(map[string]bool),
 	}
 }
 
@@ -43,6 +44,7 @@ func (c *Client) ReadPump() {
 		c.conn.Close()
 	}()
 
+	c.conn.SetReadLimit(maxMessageSize)
 	c.conn.SetReadDeadline(time.Now().Add(pongWait))
 	c.conn.SetPongHandler(func(string) error {
 		c.conn.SetReadDeadline(time.Now().Add(pongWait))
@@ -70,7 +72,7 @@ func (c *Client) ReadPump() {
 			for _, sym := range msg.Symbols {
 				s := strings.ToUpper(strings.TrimSpace(sym))
 				if s != "" {
-					c.Subscriptions[s] = true
+					c.subscriptions[s] = true
 					slog.Info("ws subscribe", "symbol", s)
 				}
 			}
@@ -79,7 +81,7 @@ func (c *Client) ReadPump() {
 			c.mu.Lock()
 			for _, sym := range msg.Symbols {
 				s := strings.ToUpper(strings.TrimSpace(sym))
-				delete(c.Subscriptions, s)
+				delete(c.subscriptions, s)
 				slog.Info("ws unsubscribe", "symbol", s)
 			}
 			c.mu.Unlock()
@@ -128,8 +130,8 @@ func (c *Client) Send(data []byte) {
 func (c *Client) GetSubscriptions() []string {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	symbols := make([]string, 0, len(c.Subscriptions))
-	for s := range c.Subscriptions {
+	symbols := make([]string, 0, len(c.subscriptions))
+	for s := range c.subscriptions {
 		symbols = append(symbols, s)
 	}
 	return symbols
@@ -139,5 +141,5 @@ func (c *Client) GetSubscriptions() []string {
 func (c *Client) IsSubscribed(symbol string) bool {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	return c.Subscriptions[symbol]
+	return c.subscriptions[symbol]
 }
