@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Link, useSearchParams, useNavigate } from 'react-router-dom';
 import { register, login, GOOGLE_REGISTER_URL } from '../services/auth';
+import { getErrorMessage } from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
 
 function getPasswordStrength(pw: string): { label: string; color: string } {
@@ -68,7 +69,7 @@ export default function Register() {
             await refreshAuth();
             navigate('/dashboard', { replace: true });
         } catch (err) {
-            const msg = (err as Error).message;
+            const msg = getErrorMessage(err);
             if (msg === 'Email already in use') {
                 setError('An account with this email already exists. Try logging in instead.');
             } else {

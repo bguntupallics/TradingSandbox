@@ -1,6 +1,4 @@
 import { Link } from 'react-router-dom';
-import '../styles/global.css';
-
 export default function NotFoundPage() {
     return (
         <div className="auth-page">

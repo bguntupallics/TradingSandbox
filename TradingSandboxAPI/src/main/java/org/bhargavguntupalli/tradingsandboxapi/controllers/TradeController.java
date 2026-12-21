@@ -2,7 +2,6 @@ package org.bhargavguntupalli.tradingsandboxapi.controllers;
 
 import jakarta.validation.Valid;
 import org.bhargavguntupalli.tradingsandboxapi.dto.*;
-import org.bhargavguntupalli.tradingsandboxapi.services.DailyPriceService;
 import org.bhargavguntupalli.tradingsandboxapi.services.PortfolioSnapshotService;
 import org.bhargavguntupalli.tradingsandboxapi.services.TradingService;
 import org.springframework.data.domain.Page;
@@ -17,13 +16,11 @@ import java.util.List;
 public class TradeController {
 
     private final TradingService tradingService;
-    private final DailyPriceService dailyPriceService;
     private final PortfolioSnapshotService snapshotService;
 
-    public TradeController(TradingService tradingService, DailyPriceService dailyPriceService,
+    public TradeController(TradingService tradingService,
                            PortfolioSnapshotService snapshotService) {
         this.tradingService = tradingService;
-        this.dailyPriceService = dailyPriceService;
         this.snapshotService = snapshotService;
     }
 

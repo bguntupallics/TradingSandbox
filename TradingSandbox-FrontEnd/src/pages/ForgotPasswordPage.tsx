@@ -1,8 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import '../styles/global.css';
-
-const API_BASE = import.meta.env.VITE_API_BASE || '';
+import { fetchApi, getErrorMessage } from '../services/api';
 
 export default function ForgotPasswordPage() {
     const [email, setEmail] = useState('');
@@ -16,26 +14,13 @@ export default function ForgotPasswordPage() {
         setIsSubmitting(true);
 
         try {
-            const res = await fetch(`${API_BASE}/api/auth/forgot-password`, {
+            await fetchApi('/api/auth/forgot-password', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ email }),
             });
-
-            if (!res.ok) {
-                const text = await res.text();
-                try {
-                    const json = JSON.parse(text);
-                    throw new Error(json.error || json.message || text);
-                } catch (parseErr) {
-                    if (parseErr instanceof Error && parseErr.message !== text) throw parseErr;
-                    throw new Error(text || res.statusText);
-                }
-            }
-
             setSubmitted(true);
         } catch (err) {
-            setError((err as Error).message);
+            setError(getErrorMessage(err));
         } finally {
             setIsSubmitting(false);
         }

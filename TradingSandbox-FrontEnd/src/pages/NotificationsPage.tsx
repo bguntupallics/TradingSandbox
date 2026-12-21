@@ -12,11 +12,10 @@ import {
     fetchNotifications,
     markNotificationRead,
     markAllNotificationsRead,
+    getErrorMessage,
 } from '../services/api';
 import type { NotificationItem } from '../services/api';
 import Skeleton from '../components/Skeleton';
-import '../styles/global.css';
-
 function getNotificationIcon(type: string) {
     switch (type.toLowerCase()) {
         case 'trade_executed':
@@ -75,7 +74,7 @@ export default function NotificationsPage() {
             setHasMore(!result.last);
             setError(null);
         } catch (err) {
-            setError((err as Error).message);
+            setError(getErrorMessage(err));
         }
     };
 

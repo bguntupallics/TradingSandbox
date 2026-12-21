@@ -1,8 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
-import { searchStocks, validateStock } from '../services/api';
+import { searchStocks, validateStock, getErrorMessage } from '../services/api';
 import type { StockSuggestion } from '../services/api';
-import '../styles/global.css';
-
 interface Props {
     value: string;
     onChange: (value: string) => void;
@@ -108,7 +106,7 @@ export default function StockSearchInput({
 
             onSearch(value, validation.name);
         } catch (err) {
-            onError((err as Error).message || 'Failed to validate stock symbol.');
+            onError(getErrorMessage(err) || 'Failed to validate stock symbol.');
         } finally {
             setIsValidating(false);
         }

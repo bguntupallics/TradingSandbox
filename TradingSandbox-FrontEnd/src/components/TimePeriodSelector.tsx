@@ -1,6 +1,4 @@
 import type { TimePeriod } from '../services/api';
-import '../styles/global.css';
-
 const TIME_PERIODS: { label: string; period: TimePeriod }[] = [
     { label: '1D', period: '1D' },
     { label: '1W', period: '1W' },

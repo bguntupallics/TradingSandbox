@@ -1,4 +1,4 @@
-const API_BASE = import.meta.env.VITE_API_BASE || '';
+import { API_BASE } from './api';
 
 export interface AuthUser {
     id: number;
@@ -82,9 +82,6 @@ export async function logout(): Promise<void> {
     });
 }
 
-/**
- * Resend the email verification link.
- */
 /**
  * Complete profile after Google OAuth registration (choose username).
  */

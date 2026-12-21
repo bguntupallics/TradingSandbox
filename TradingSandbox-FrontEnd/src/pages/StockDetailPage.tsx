@@ -8,17 +8,23 @@ import {
     addToWatchlist,
     removeFromWatchlist,
     checkWatchlistStatus,
+    getErrorMessage,
 } from '../services/api';
 import type { PriceData, TimePeriod, CompanyInfo } from '../services/api';
 import StockChart from '../components/StockChart';
 import TradePanel from '../components/TradePanel';
 import Skeleton, { SkeletonRow, SkeletonBlock } from '../components/Skeleton';
-import '../styles/global.css';
-
 interface TradeResponse {
     symbol: string;
     price: number;
 }
+
+const formatLargeNumber = (num: number): string => {
+    if (num >= 1_000_000_000_000) return `$${(num / 1_000_000_000_000).toFixed(2)}T`;
+    if (num >= 1_000_000_000) return `$${(num / 1_000_000_000).toFixed(2)}B`;
+    if (num >= 1_000_000) return `$${(num / 1_000_000).toFixed(2)}M`;
+    return `$${num.toLocaleString()}`;
+};
 
 export default function StockDetailPage() {
     const { symbol } = useParams<{ symbol: string }>();
@@ -74,7 +80,7 @@ export default function StockDetailPage() {
                 }
             })
             .catch((err) => {
-                setError((err as Error).message);
+                setError(getErrorMessage(err));
             })
             .finally(() => setLoading(false));
     }, [upperSymbol]);
@@ -132,13 +138,6 @@ export default function StockDetailPage() {
         )
             .then((trade) => setLatestPrice(trade.price))
             .catch(() => {});
-    };
-
-    const formatLargeNumber = (num: number): string => {
-        if (num >= 1_000_000_000_000) return `$${(num / 1_000_000_000_000).toFixed(2)}T`;
-        if (num >= 1_000_000_000) return `$${(num / 1_000_000_000).toFixed(2)}B`;
-        if (num >= 1_000_000) return `$${(num / 1_000_000).toFixed(2)}M`;
-        return `$${num.toLocaleString()}`;
     };
 
     if (loading) {
@@ -277,14 +276,7 @@ export default function StockDetailPage() {
             {companyInfo && (
                 <div className="panel mt-1">
                     <h3>Key Stats</h3>
-                    <div
-                        style={{
-                            display: 'grid',
-                            gridTemplateColumns: 'repeat(2, 1fr)',
-                            gap: '0.75rem',
-                            marginTop: '0.75rem',
-                        }}
-                    >
+                    <div className="stats-grid">
                         {companyInfo.marketCap != null && (
                             <div className="account-row" style={{ borderBottom: 'none', padding: '0.25rem 0' }}>
                                 <span className="account-label">Market Cap</span>

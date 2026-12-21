@@ -1,9 +1,7 @@
 import { useState, useEffect } from 'react';
-import { executeTrade, fetchMarketStatus, fetchApi } from '../services/api';
+import { executeTrade, fetchMarketStatus, fetchApi, getErrorMessage } from '../services/api';
 import type { TradeResult } from '../services/api';
 import { useToast } from '../contexts/ToastContext';
-import '../styles/global.css';
-
 interface TradePanelProps {
     symbol: string;
     latestPrice: number | null;
@@ -83,7 +81,7 @@ export default function TradePanel({ symbol, latestPrice, onTradeComplete }: Tra
                 showToast(`${tradeType === 'BUY' ? 'Bought' : 'Sold'} ${tradeResult.quantity} shares of ${symbol}`, 'success');
             }
         } catch (err) {
-            const msg = (err as Error).message;
+            const msg = getErrorMessage(err);
             setError(msg);
             setShowConfirmation(false);
             showToast(msg, 'error');

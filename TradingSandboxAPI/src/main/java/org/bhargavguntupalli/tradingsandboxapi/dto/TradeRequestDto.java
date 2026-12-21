@@ -11,6 +11,7 @@ import java.math.BigDecimal;
 public class TradeRequestDto {
 
     @NotBlank(message = "symbol is required")
+    @Pattern(regexp = "^[A-Za-z]{1,5}$", message = "symbol must be 1-5 letters")
     private String symbol;
 
     @NotNull(message = "quantity is required")

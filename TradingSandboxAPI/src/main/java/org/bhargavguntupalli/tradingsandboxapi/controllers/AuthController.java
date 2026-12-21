@@ -15,6 +15,8 @@ import org.springframework.validation.BindingResult;
 import org.springframework.web.bind.annotation.*;
 
 import java.io.IOException;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
 
 @RestController
@@ -107,7 +109,7 @@ public class AuthController {
             userService.verifyEmail(token);
             response.sendRedirect(frontendUrl + "/login?verified=true");
         } catch (IllegalArgumentException e) {
-            response.sendRedirect(frontendUrl + "/login?error=" + e.getMessage());
+            response.sendRedirect(frontendUrl + "/login?error=" + URLEncoder.encode(e.getMessage(), StandardCharsets.UTF_8));
         }
     }
 

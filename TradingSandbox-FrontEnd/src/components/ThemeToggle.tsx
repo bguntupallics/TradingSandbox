@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { useTheme } from '../contexts/ThemeContext';
-import { fetchWithJwt } from '../services/api';
+import { fetchApi } from '../services/api';
 
 export function ThemeToggle() {
     const { theme, toggleTheme } = useTheme();
@@ -10,7 +10,7 @@ export function ThemeToggle() {
     // Sync initial theme from server (run once on mount)
     useEffect(() => {
         let cancelled = false;
-        fetchWithJwt<string>('/api/account/theme')
+        fetchApi<string>('/api/account/theme')
             .then(serverTheme => {
                 if (cancelled) return;
                 const normalized = serverTheme.toLowerCase();
@@ -26,7 +26,7 @@ export function ThemeToggle() {
     const handleClick = async () => {
         try {
             // flip on server
-            await fetchWithJwt('/api/account/change-theme', {
+            await fetchApi('/api/account/change-theme', {
                 method: 'POST'
             });
             // then flip locally

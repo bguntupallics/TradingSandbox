@@ -7,6 +7,7 @@ import {
     fetchWatchlist,
     removeFromWatchlist,
     fetchPortfolioHistory,
+    getErrorMessage,
 } from '../services/api';
 import type {
     PortfolioData,
@@ -26,8 +27,6 @@ import {
     Tooltip,
     ResponsiveContainer,
 } from 'recharts';
-import '../styles/global.css';
-
 type HistoryPeriod = '1W' | '1M' | '3M' | '6M' | '1Y' | 'ALL';
 
 const HISTORY_DAYS: Record<HistoryPeriod, number> = {
@@ -37,6 +36,14 @@ const HISTORY_DAYS: Record<HistoryPeriod, number> = {
     '6M': 180,
     '1Y': 365,
     'ALL': 9999,
+};
+
+const formatCurrency = (val: number) =>
+    '$' + Math.abs(val).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+const formatDate = (dateStr: string) => {
+    const date = new Date(dateStr);
+    return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 };
 
 export default function Dashboard() {
@@ -67,8 +74,8 @@ export default function Dashboard() {
                 setPortfolioHistory(history);
                 setError(null);
             })
-            .catch(err => {
-                setError(err.message);
+            .catch((err: unknown) => {
+                setError(getErrorMessage(err));
             })
             .finally(() => setLoading(false));
     }, []);
@@ -87,7 +94,7 @@ export default function Dashboard() {
             setPendingOrders(prev => prev.filter(o => o.id !== orderId));
             showToast('Order cancelled', 'success');
         } catch (err) {
-            showToast((err as Error).message, 'error');
+            showToast(getErrorMessage(err), 'error');
         }
     };
 
@@ -127,14 +134,6 @@ export default function Dashboard() {
         : 0;
     const isPositive = totalGainLoss >= 0;
 
-    const formatCurrency = (val: number) =>
-        '$' + Math.abs(val).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-
-    const formatDate = (dateStr: string) => {
-        const date = new Date(dateStr);
-        return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-    };
-
     // Portfolio chart data — always show chart, flat line if no history
     const chartData = portfolioHistory.length > 0
         ? portfolioHistory.map(s => ({
@@ -168,7 +167,7 @@ export default function Dashboard() {
 
             {/* Portfolio History Chart */}
             <div className="panel mt-1">
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
+                    <div className="chart-header">
                         <h3 style={{ margin: 0 }}>Portfolio History</h3>
                         <div className="time-period-selector" style={{ margin: 0 }}>
                             {(['1W', '1M', '3M', 'ALL'] as HistoryPeriod[]).map(p => (

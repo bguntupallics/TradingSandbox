@@ -2,16 +2,17 @@ package org.bhargavguntupalli.tradingsandboxapi.config;
 
 import org.bhargavguntupalli.tradingsandboxapi.services.DailyPriceService;
 import org.bhargavguntupalli.tradingsandboxapi.services.TradingService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.logging.Logger;
 
 @Component
 public class OrderExecutionScheduler {
 
-    private static final Logger log = Logger.getLogger(OrderExecutionScheduler.class.getName());
+    private static final Logger logger = LoggerFactory.getLogger(OrderExecutionScheduler.class);
 
     private final TradingService tradingService;
     private final DailyPriceService dailyPriceService;
@@ -29,14 +30,14 @@ public class OrderExecutionScheduler {
             if (marketStatus.isOpen()) {
                 boolean justOpened = wasOpen.compareAndSet(false, true);
                 if (justOpened) {
-                    log.info("Market just opened — executing all queued orders");
+                    logger.info("Market just opened — executing all queued orders");
                 }
                 tradingService.executeQueuedOrders();
             } else {
                 wasOpen.set(false);
             }
         } catch (Exception e) {
-            log.warning("Error in order execution scheduler: " + e.getMessage());
+            logger.warn("Error in order execution scheduler: " + e.getMessage());
         }
     }
 }

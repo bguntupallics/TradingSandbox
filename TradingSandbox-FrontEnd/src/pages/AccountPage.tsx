@@ -1,9 +1,9 @@
 import { useState, useEffect, type ChangeEvent, type FormEvent } from 'react';
-import { fetchApi, resetAccount } from '../services/api';
+import { fetchApi, resetAccount, getErrorMessage } from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
 import { Pencil } from 'lucide-react';
-import '../styles/global.css';
+import { ThemeToggle } from '../components/ThemeToggle';
 
 interface Account {
     username: string;
@@ -44,7 +44,7 @@ export default function AccountPage() {
                     lastName: data.lastName
                 });
             })
-            .catch(err => setError(err.message))
+            .catch((err: unknown) => setError(getErrorMessage(err)))
             .finally(() => setLoading(false));
     }, []);
 
@@ -72,7 +72,7 @@ export default function AccountPage() {
                     lastName: updated.lastName
                 });
             })
-            .catch(err => setError(err.message))
+            .catch((err: unknown) => setError(getErrorMessage(err)))
             .finally(() => setLoading(false));
     };
 
@@ -86,7 +86,7 @@ export default function AccountPage() {
             const data = await fetchApi<Account>('/api/account');
             setAccount(data);
         } catch (err) {
-            showToast((err as Error).message, 'error');
+            showToast(getErrorMessage(err), 'error');
         } finally {
             setResetting(false);
         }
@@ -194,6 +194,12 @@ export default function AccountPage() {
                             </div>
                         </form>
                     )}
+                </div>
+            )}
+
+            {account && !loading && (
+                <div className="mobile-theme-toggle">
+                    <ThemeToggle />
                 </div>
             )}
 

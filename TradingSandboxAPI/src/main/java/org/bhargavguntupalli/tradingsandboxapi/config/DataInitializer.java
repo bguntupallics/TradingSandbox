@@ -5,6 +5,8 @@ import org.bhargavguntupalli.tradingsandboxapi.models.RoleEntity;
 import org.bhargavguntupalli.tradingsandboxapi.models.User;
 import org.bhargavguntupalli.tradingsandboxapi.repositories.RoleRepository;
 import org.bhargavguntupalli.tradingsandboxapi.repositories.UserRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.context.annotation.Bean;
@@ -13,6 +15,8 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 
 @Configuration
 public class DataInitializer {
+
+    private static final Logger logger = LoggerFactory.getLogger(DataInitializer.class);
 
     @Bean
     CommandLineRunner init(
@@ -42,13 +46,12 @@ public class DataInitializer {
                 admin.setLastName(adminLastName);
                 admin.setEmailVerified(true);
 
-                // fetch the RoleEntity for ROLE_ADMIN
                 RoleEntity adminRole = roleRepo.findByName(Role.ROLE_ADMIN)
                         .orElseThrow();
-                admin.setRole(adminRole);   // ← use setRole, not setRoles
+                admin.setRole(adminRole);
 
                 userRepo.save(admin);
-                System.out.println("Admin created --> " + adminUsername);
+                logger.info("Admin created --> {}", adminUsername);
             }
         };
     }

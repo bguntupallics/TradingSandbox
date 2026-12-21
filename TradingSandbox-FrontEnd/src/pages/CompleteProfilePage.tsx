@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, Navigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { completeProfile } from '../services/auth';
+import { getErrorMessage } from '../services/api';
 
 export default function CompleteProfilePage() {
     const { user, refreshAuth } = useAuth();
@@ -14,8 +15,7 @@ export default function CompleteProfilePage() {
 
     // If profile is already complete, go to dashboard
     if (user.profileComplete) {
-        navigate('/dashboard', { replace: true });
-        return null;
+        return <Navigate to="/dashboard" replace />;
     }
 
     const handleSubmit = async (e: React.FormEvent) => {
@@ -42,7 +42,7 @@ export default function CompleteProfilePage() {
             await refreshAuth();
             navigate('/dashboard', { replace: true });
         } catch (err) {
-            setError((err as Error).message);
+            setError(getErrorMessage(err));
         } finally {
             setIsSubmitting(false);
         }

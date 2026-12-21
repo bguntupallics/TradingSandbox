@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { useNavigate, useLocation, Link, useSearchParams } from 'react-router-dom';
+import { useNavigate, useLocation, Link, useSearchParams, Navigate } from 'react-router-dom';
 import { login, resendVerification, GOOGLE_LOGIN_URL } from '../services/auth';
+import { getErrorMessage } from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
 
 export default function Login() {
@@ -23,8 +24,7 @@ export default function Login() {
 
     // If already logged in, redirect
     if (user) {
-        navigate('/dashboard', { replace: true });
-        return null;
+        return <Navigate to="/dashboard" replace />;
     }
 
     const handleSubmit = async (e: React.FormEvent) => {
@@ -38,7 +38,7 @@ export default function Login() {
             await refreshAuth();
             navigate(from, { replace: true });
         } catch (err) {
-            const msg = (err as Error).message;
+            const msg = getErrorMessage(err);
             if (msg === 'Email not verified') {
                 setError('Your email is not verified yet. Please check your inbox.');
                 setShowResend(true);
@@ -55,7 +55,7 @@ export default function Login() {
             await resendVerification(email);
             setResendSuccess(true);
         } catch (err) {
-            setError((err as Error).message);
+            setError(getErrorMessage(err));
         }
     };
 

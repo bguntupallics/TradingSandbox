@@ -10,8 +10,6 @@ import {
     ResponsiveContainer,
     ReferenceLine,
 } from 'recharts';
-import '../styles/global.css';
-
 const PERIOD_LABELS: Record<TimePeriod, string> = {
     '1D': 'Today',
     '1W': 'Past Week',

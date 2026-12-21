@@ -1,8 +1,6 @@
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import '../styles/global.css';
-
-const API_BASE = import.meta.env.VITE_API_BASE || '';
+import { fetchApi, getErrorMessage } from '../services/api';
 
 export default function ResetPasswordPage() {
     const [searchParams] = useSearchParams();
@@ -36,26 +34,13 @@ export default function ResetPasswordPage() {
         setIsSubmitting(true);
 
         try {
-            const res = await fetch(`${API_BASE}/api/auth/reset-password`, {
+            await fetchApi('/api/auth/reset-password', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ token, newPassword: password }),
             });
-
-            if (!res.ok) {
-                const text = await res.text();
-                try {
-                    const json = JSON.parse(text);
-                    throw new Error(json.error || json.message || text);
-                } catch (parseErr) {
-                    if (parseErr instanceof Error && parseErr.message !== text) throw parseErr;
-                    throw new Error(text || res.statusText);
-                }
-            }
-
             setSuccess(true);
         } catch (err) {
-            setError((err as Error).message);
+            setError(getErrorMessage(err));
         } finally {
             setIsSubmitting(false);
         }

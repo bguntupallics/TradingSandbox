@@ -17,17 +17,19 @@ import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.logging.Logger;
 
 @Service
 public class TradingServiceImpl implements TradingService {
 
-    private static final Logger log = Logger.getLogger(TradingServiceImpl.class.getName());
+    private static final Logger logger = LoggerFactory.getLogger(TradingServiceImpl.class);
 
     private final UserRepository userRepo;
     private final HoldingRepository holdingRepo;
@@ -107,7 +109,7 @@ public class TradingServiceImpl implements TradingService {
         try {
             snapshotService.takeSnapshot(username);
         } catch (Exception e) {
-            log.warning("Failed to take portfolio snapshot: " + e.getMessage());
+            logger.warn("Failed to take portfolio snapshot: " + e.getMessage());
         }
 
         // 8) Build response
@@ -364,7 +366,7 @@ public class TradingServiceImpl implements TradingService {
             try {
                 executeQueuedOrder(order);
             } catch (Exception e) {
-                log.warning("Failed to execute queued order " + order.getId() + ": " + e.getMessage());
+                logger.warn("Failed to execute queued order " + order.getId() + ": " + e.getMessage());
                 order.setStatus(OrderStatus.FAILED);
                 order.setCancelReason(e.getMessage());
                 pendingOrderRepo.save(order);
@@ -479,7 +481,7 @@ public class TradingServiceImpl implements TradingService {
         try {
             snapshotService.takeSnapshot(user.getUsername());
         } catch (Exception e) {
-            log.warning("Failed to take portfolio snapshot: " + e.getMessage());
+            logger.warn("Failed to take portfolio snapshot: " + e.getMessage());
         }
     }
 

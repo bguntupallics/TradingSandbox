@@ -12,10 +12,13 @@ from alpaca.data.requests import StockBarsRequest
 from alpaca.data.timeframe import TimeFrame
 from alpaca.data.enums import DataFeed
 import os
+import re
 import logging
-from dotenv import load_dotenv
 import hashlib
 import hmac
+import threading
+import time as _time
+from dotenv import load_dotenv
 from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.util import get_remote_address
 from slowapi.errors import RateLimitExceeded
@@ -23,8 +26,21 @@ from starlette.requests import Request
 from cachetools import TTLCache
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
 
+# ─── yfinance cache ──────────────────────────────────────────────────────────
+yf.set_tz_cache_location("/tmp/yfinance_cache")
+
 # setting up the logger
 logger = logging.getLogger(__name__)
+
+# ─── Symbol validation ───────────────────────────────────────────────────────
+SYMBOL_PATTERN = re.compile(r'^[A-Z]{1,5}$')
+
+
+def validate_symbol(symbol: str) -> str:
+    s = symbol.upper().strip()
+    if not SYMBOL_PATTERN.match(s):
+        raise HTTPException(status_code=400, detail=f"Invalid stock symbol: {symbol}")
+    return s
 
 # ─── Environment ────────────────────────────────────────────────────────────
 load_dotenv()  # <-- this reads .env into os.environ
@@ -43,6 +59,13 @@ ALPACA_TRADING_BASE_URL = (
     "https://paper-api.alpaca.markets" if KEY.startswith("PK")
     else "https://api.alpaca.markets"
 )
+
+# ─── Shared Alpaca API headers ──────────────────────────────────────────────
+ALPACA_HEADERS = {
+    "accept": "application/json",
+    "APCA-API-KEY-ID": KEY,
+    "APCA-API-SECRET-KEY": SECRET,
+}
 
 # ─── API-key security setup ──────────────────────────────────────────────────────
 API_KEY_NAME = "X-ACCESS-KEY"
@@ -111,9 +134,6 @@ latest_trade_cache = TTLCache(maxsize=200, ttl=5)       # 5-second TTL for lates
 market_status_cache = TTLCache(maxsize=1, ttl=30)       # 30-second TTL for market status
 
 # ─── Asset list cache (loaded once, refreshed hourly) ────────────────────────
-import threading
-import time as _time
-
 _asset_cache_lock = threading.Lock()
 _cached_assets: list[dict] = []
 _asset_cache_time: float = 0
@@ -123,13 +143,8 @@ _ASSET_CACHE_TTL = 3600  # 1 hour
 def _load_asset_list() -> list[dict]:
     """Fetch all active US equity assets from Alpaca and filter to tradable only."""
     url = f"{ALPACA_TRADING_BASE_URL}/v2/assets"
-    headers = {
-        "accept": "application/json",
-        "APCA-API-KEY-ID": KEY,
-        "APCA-API-SECRET-KEY": SECRET,
-    }
     params = {"status": "active", "asset_class": "us_equity"}
-    resp = http_session.get(url, headers=headers, params=params, timeout=15)
+    resp = http_session.get(url, headers=ALPACA_HEADERS, params=params, timeout=15)
     if resp.status_code != 200:
         logger.error("Failed to load asset list: HTTP %d", resp.status_code)
         return []
@@ -225,19 +240,15 @@ def root(request: Request):
 @limiter.limit("30/minute")
 def get_latest_trade(symbol: str, request: Request):
     """Get the latest trade data for a specific stock symbol"""
-    cache_key = symbol.upper()
+    symbol = validate_symbol(symbol)
+    cache_key = symbol
     if cache_key in latest_trade_cache:
         return latest_trade_cache[cache_key]
 
     url = f"https://data.alpaca.markets/v2/stocks/{symbol}/trades/latest?feed=iex&currency=USD"
-    headers = {
-        "accept": "application/json",
-        "APCA-API-KEY-ID": KEY,
-        "APCA-API-SECRET-KEY": SECRET
-    }
 
     try:
-        response = http_session.get(url, headers=headers, timeout=10)
+        response = http_session.get(url, headers=ALPACA_HEADERS, timeout=10)
         if response.status_code != 200:
             raise HTTPException(
                 status_code=response.status_code,
@@ -270,6 +281,7 @@ def get_stock_bars(
     - timeframe options: 1Min, 5Min, 15Min, 1Hour, 1Day, 1Week, 1Month
     - date format: YYYY-MM-DD
     """
+    symbol = validate_symbol(symbol)
     # Map string timeframe to TimeFrame enum
     timeframe_map = {
         "1Min": TimeFrame.Minute,
@@ -339,7 +351,7 @@ def _fetch_yf_info(symbol: str) -> dict:
 @api_router.get("/market-cap/{symbol}", response_model=MarketCapResponse)
 @limiter.limit("20/minute")
 def get_market_cap(symbol: str, request: Request):
-    symbol = symbol.upper()
+    symbol = validate_symbol(symbol)
 
     try:
         future = yf_executor.submit(_fetch_yf_info, symbol)
@@ -373,14 +385,9 @@ def get_market_status(request: Request):
         return market_status_cache[cache_key]
 
     url = f"{ALPACA_TRADING_BASE_URL}/v2/clock"
-    headers = {
-        "accept":              "application/json",
-        "APCA-API-KEY-ID":     KEY,
-        "APCA-API-SECRET-KEY": SECRET,
-    }
 
     try:
-        resp = http_session.get(url, headers=headers, timeout=10)
+        resp = http_session.get(url, headers=ALPACA_HEADERS, timeout=10)
         if resp.status_code != 200:
             raise HTTPException(status_code=resp.status_code, detail="Failed to fetch market clock from Alpaca")
         result = resp.json()
@@ -401,9 +408,10 @@ def search_stocks(query: str, request: Request, limit: int = 10):
 
     Returns matching tradable US stocks from the cached asset list.
     """
-    if not query or len(query) < 1:
+    if not query:
         return {"suggestions": []}
 
+    limit = min(limit, 25)
     query = query.upper().strip()
 
     try:
@@ -438,13 +446,13 @@ def search_stocks(query: str, request: Request, limit: int = 10):
 
 @api_router.get("/validate/{symbol}")
 @limiter.limit("60/minute")
-def validate_symbol(symbol: str, request: Request):
+def validate_stock_symbol(symbol: str, request: Request):
     """Validate if a stock symbol exists and is tradable.
 
     Uses the cached asset list for instant lookups.
     Returns symbol info if valid, 404 if not found.
     """
-    symbol = symbol.upper().strip()
+    symbol = validate_symbol(symbol)
 
     # Check the cached asset list first (instant)
     assets = _get_assets()
@@ -484,7 +492,7 @@ class CompanyInfo(BaseModel):
 @limiter.limit("20/minute")
 def get_company_info(symbol: str, request: Request):
     """Get company info and key statistics for a stock symbol."""
-    symbol = symbol.upper()
+    symbol = validate_symbol(symbol)
 
     try:
         future = yf_executor.submit(_fetch_yf_info, symbol)

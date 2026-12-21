@@ -1,13 +1,15 @@
 // src/services/api.ts
 
-const API_BASE = import.meta.env.VITE_API_BASE || '';
+export const API_BASE = import.meta.env.VITE_API_BASE || '';
 
 export async function fetchApi<T = never>(
     path: string,
     options: RequestInit = {}
 ): Promise<T> {
     const headers = new Headers(options.headers);
-    headers.set('Content-Type', 'application/json');
+    if (options.body) {
+        headers.set('Content-Type', 'application/json');
+    }
 
     const res = await fetch(`${API_BASE}${path}`, {
         ...options,
@@ -30,11 +32,18 @@ export async function fetchApi<T = never>(
         }
     }
 
+    if (res.status === 204 || res.headers.get('content-length') === '0') {
+        return undefined as T;
+    }
+
     return (await res.json()) as T;
 }
 
-/** @deprecated Use fetchApi instead */
-export const fetchWithJwt = fetchApi;
+export function getErrorMessage(err: unknown): string {
+    if (err instanceof Error) return err.message;
+    if (typeof err === 'string') return err;
+    return 'An unexpected error occurred';
+}
 
 // --- Paginated Response ---
 export interface PaginatedResponse<T> {

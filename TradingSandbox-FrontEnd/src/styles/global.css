@@ -1303,29 +1303,105 @@ button:disabled {
 }
 
 /*--------------------------------------------------------------
-20. Mobile Responsive
+20. Chart Header & Stats Grid (desktop defaults)
+--------------------------------------------------------------*/
+.chart-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 0.75rem;
+}
+
+.stats-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 0.75rem;
+    margin-top: 0.75rem;
+}
+
+/*--------------------------------------------------------------
+21. Mobile Theme Toggle (hidden on desktop)
+--------------------------------------------------------------*/
+.mobile-theme-toggle {
+    display: none;
+}
+
+/*--------------------------------------------------------------
+22. Mobile Responsive
 --------------------------------------------------------------*/
 @media (max-width: 768px) {
+    /* --- Bottom Tab Bar Navigation --- */
     .navbar {
-        padding: 0 0.75rem;
+        position: fixed;
+        bottom: 0;
+        left: 0;
+        right: 0;
+        top: auto;
+        height: auto;
+        padding: 0.5rem 0;
+        padding-bottom: env(safe-area-inset-bottom);
+        flex-direction: row;
+        justify-content: center;
+        box-shadow: 0 -2px 8px rgba(0, 0, 0, 0.15);
+        z-index: 100;
     }
 
-    .nav-label {
+    .navbar-logo {
+        display: none;
+    }
+
+    .navbar-controls {
         display: none;
     }
 
     .navbar-nav {
-        gap: 0.125rem;
+        width: 100%;
+        justify-content: space-around;
+        gap: 0;
     }
 
     .nav-item {
-        padding: 0.5rem;
+        flex-direction: column;
+        align-items: center;
+        gap: 0.125rem;
+        font-size: 0.7rem;
+        padding: 0.5rem 0.75rem;
+        min-height: 44px;
+        border-radius: 0;
     }
 
-    .container {
+    .nav-label {
+        display: block;
+        font-size: 0.65rem;
+    }
+
+    .nav-icon {
+        width: 20px;
+        height: 20px;
+    }
+
+    .notification-badge {
+        transform: translate(50%, -40%);
+    }
+
+    /* --- Content padding for bottom tab bar --- */
+    .app-main {
+        padding-bottom: 4.5rem;
+    }
+
+    /* --- Responsive Containers --- */
+    .container,
+    .dashboard,
+    .search-page {
+        max-width: 100%;
         padding: 1rem 0.75rem;
     }
 
+    .account-section {
+        max-width: 100%;
+    }
+
+    /* --- Portfolio --- */
     .portfolio-value {
         font-size: 1.5rem;
     }
@@ -1342,8 +1418,42 @@ button:disabled {
         gap: 0.25rem;
     }
 
-    .notification-badge {
-        transform: translate(50%, -40%);
+    /* --- Touch Target Improvements --- */
+    .cancel-order-btn {
+        width: 36px;
+        height: 36px;
+    }
+
+    .watchlist-remove-btn {
+        padding: 0.5rem;
+    }
+
+    .period-btn {
+        padding: 0.5rem 0.875rem;
+        min-height: 36px;
+    }
+
+    /* --- Stock Detail Header --- */
+    .stock-name {
+        display: block;
+        font-size: 0.8em;
+    }
+
+    /* --- Notification Panel Touch --- */
+    .panel {
+        padding: 1.25rem;
+    }
+
+    /* --- Footer Adjustment --- */
+    .site-footer {
+        padding-bottom: calc(1.25rem + 4.5rem);
+    }
+
+    /* --- Mobile Theme Toggle --- */
+    .mobile-theme-toggle {
+        display: flex;
+        justify-content: center;
+        margin-bottom: 1rem;
     }
 }
 
@@ -1397,5 +1507,42 @@ button:disabled {
 
     .account-actions .btn {
         text-align: center;
+    }
+
+    /* --- Responsive Containers (smaller) --- */
+    .container,
+    .dashboard,
+    .search-page {
+        padding: 0.75rem 0.5rem;
+    }
+
+    /* --- Chart Header stacks vertically --- */
+    .chart-header {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 0.5rem;
+    }
+
+    /* --- Stats Grid single column --- */
+    .stats-grid {
+        grid-template-columns: 1fr;
+    }
+
+    /* --- Trade History & Pending Orders wrapping --- */
+    .trade-history-item {
+        flex-wrap: wrap;
+        gap: 0.25rem;
+    }
+
+    .trade-history-left {
+        flex: 1 1 100%;
+    }
+
+    .pending-order-left {
+        flex-wrap: wrap;
+    }
+
+    .pending-order-row {
+        gap: 0.5rem;
     }
 }
