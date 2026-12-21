@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { fetchApi, fetchWithJwt, fetchPricesByPeriod } from './api';
+import { fetchApi, fetchPricesByPeriod } from './api';
 
 // Mock the auth module
 vi.mock('./auth', () => ({
@@ -125,14 +125,6 @@ describe('api service', () => {
             const callArgs = (fetch as ReturnType<typeof vi.fn>).mock.calls[0];
             expect(callArgs[1].method).toBe('POST');
             expect(callArgs[1].body).toBe('{}');
-        });
-    });
-
-    // ── fetchWithJwt (deprecated alias) ──────────────────────────────
-
-    describe('fetchWithJwt (deprecated alias)', () => {
-        it('is the same function as fetchApi', () => {
-            expect(fetchWithJwt).toBe(fetchApi);
         });
     });
 
