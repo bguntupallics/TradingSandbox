@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import {
     fetchPortfolio,
     fetchTradeHistory,
@@ -19,6 +19,7 @@ import type {
 import { useNavigate } from 'react-router-dom';
 import { Star, X } from 'lucide-react';
 import { useToast } from '../contexts/ToastContext';
+import { useLivePrices } from '../hooks/useLivePrice';
 import {
     AreaChart,
     Area,
@@ -87,6 +88,33 @@ export default function Dashboard() {
             .then(setPortfolioHistory)
             .catch(() => {});
     }, [historyPeriod]);
+
+    // Live price subscriptions for holdings + watchlist
+    const liveSymbols = useMemo(() => {
+        const syms: string[] = [];
+        if (portfolio) {
+            portfolio.holdings.forEach((h) => syms.push(h.symbol));
+        }
+        watchlist.forEach((w) => syms.push(w.symbol));
+        return [...new Set(syms)];
+    }, [portfolio, watchlist]);
+
+    const initialPrices = useMemo(() => {
+        const prices: Record<string, number> = {};
+        if (portfolio) {
+            portfolio.holdings.forEach((h) => {
+                prices[h.symbol] = h.currentPrice;
+            });
+        }
+        watchlist.forEach((w) => {
+            if (w.currentPrice !== null) {
+                prices[w.symbol] = w.currentPrice;
+            }
+        });
+        return prices;
+    }, [portfolio, watchlist]);
+
+    const livePrices = useLivePrices(liveSymbols, initialPrices);
 
     const handleCancelOrder = async (orderId: number) => {
         try {
@@ -276,7 +304,12 @@ export default function Dashboard() {
                 ) : (
                     <div className="holdings-list">
                         {portfolio.holdings.map(h => {
-                            const gainPositive = h.totalGainLoss >= 0;
+                            const currentPrice = livePrices[h.symbol] ?? h.currentPrice;
+                            const marketValue = currentPrice * h.quantity;
+                            const costBasis = h.averageCost * h.quantity;
+                            const gainLoss = marketValue - costBasis;
+                            const gainLossPercent = costBasis !== 0 ? (gainLoss / costBasis) * 100 : 0;
+                            const gainPositive = gainLoss >= 0;
                             return (
                                 <div
                                     key={h.symbol}
@@ -291,10 +324,10 @@ export default function Dashboard() {
                                     </div>
                                     <div className="holding-right">
                                         <span className="holding-market-value">
-                                            {formatCurrency(h.marketValue)}
+                                            {formatCurrency(marketValue)}
                                         </span>
                                         <span className={`holding-gain ${gainPositive ? 'positive' : 'negative'}`}>
-                                            {gainPositive ? '+' : '-'}{formatCurrency(h.totalGainLoss)} ({gainPositive ? '+' : '-'}{Math.abs(h.totalGainLossPercent).toFixed(2)}%)
+                                            {gainPositive ? '+' : '-'}{formatCurrency(gainLoss)} ({gainPositive ? '+' : '-'}{Math.abs(gainLossPercent).toFixed(2)}%)
                                         </span>
                                     </div>
                                 </div>
@@ -313,7 +346,9 @@ export default function Dashboard() {
                     </p>
                 ) : (
                     <div className="holdings-list">
-                        {watchlist.map(w => (
+                        {watchlist.map(w => {
+                            const displayPrice = livePrices[w.symbol] ?? w.currentPrice;
+                            return (
                             <div
                                 key={w.symbol}
                                 className="holding-row"
@@ -321,9 +356,9 @@ export default function Dashboard() {
                             >
                                 <div className="holding-left">
                                     <span className="holding-symbol">{w.symbol}</span>
-                                    {w.currentPrice !== null && (
+                                    {displayPrice !== null && (
                                         <span className="holding-shares text-secondary">
-                                            ${w.currentPrice.toFixed(2)}
+                                            ${displayPrice.toFixed(2)}
                                         </span>
                                     )}
                                 </div>
@@ -340,7 +375,8 @@ export default function Dashboard() {
                                     </button>
                                 </div>
                             </div>
-                        ))}
+                            );
+                        })}
                     </div>
                 )}
             </div>

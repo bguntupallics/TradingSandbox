@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { Star } from 'lucide-react';
 import {
@@ -14,6 +14,7 @@ import type { PriceData, TimePeriod, CompanyInfo } from '../services/api';
 import StockChart from '../components/StockChart';
 import TradePanel from '../components/TradePanel';
 import Skeleton, { SkeletonRow, SkeletonBlock } from '../components/Skeleton';
+import { useLivePrice } from '../hooks/useLivePrice';
 interface TradeResponse {
     symbol: string;
     price: number;
@@ -42,6 +43,16 @@ export default function StockDetailPage() {
     const [isWatching, setIsWatching] = useState(false);
     const [watchlistLoading, setWatchlistLoading] = useState(false);
     const requestIdRef = useRef(0);
+
+    // Live price via WebSocket
+    const liveSymbol = useMemo(() => (loading ? null : upperSymbol), [loading, upperSymbol]);
+    const { price: livePrice } = useLivePrice(liveSymbol, latestPrice);
+
+    useEffect(() => {
+        if (livePrice !== null) {
+            setLatestPrice(livePrice);
+        }
+    }, [livePrice]);
 
     // Initial data fetch
     useEffect(() => {

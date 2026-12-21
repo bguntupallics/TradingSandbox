@@ -23,6 +23,7 @@ import (
 	"github.com/bhargavguntupalli/tradingsandbox-go-api/repo"
 	"github.com/bhargavguntupalli/tradingsandbox-go-api/scheduler"
 	"github.com/bhargavguntupalli/tradingsandbox-go-api/service"
+	"github.com/bhargavguntupalli/tradingsandbox-go-api/ws"
 )
 
 func main() {
@@ -103,6 +104,14 @@ func main() {
 	adminHandler := handler.NewAdminHandler()
 	oauth2Handler := handler.NewOAuth2Handler(googleOAuth, authSvc, userRepo, roleRepo, notifRepo, cookieMgr, cfg.FrontendURL)
 
+	// Initialize WebSocket hub
+	priceHub := ws.NewHub(priceSvc)
+	hubCtx, hubCancel := context.WithCancel(ctx)
+	defer hubCancel()
+	go priceHub.Run(hubCtx)
+
+	wsHandler := handler.NewWSHandler(priceHub, jwtMgr)
+
 	// Initialize rate limiter
 	rateLimiter := middleware.NewRateLimiter(cfg.RateLimitMaxRequests, cfg.RateLimitWindowMs, cfg.TrustProxy)
 
@@ -120,6 +129,9 @@ func main() {
 		w.Header().Set("Content-Type", "application/json")
 		w.Write([]byte(`{"status":"UP"}`))
 	})
+
+	// WebSocket (auth handled inline in handler)
+	r.Get("/ws/prices", wsHandler.HandleConnect)
 
 	// OAuth2 endpoints (public)
 	r.Get("/oauth2/authorize/google", oauth2Handler.Authorize)
@@ -221,6 +233,7 @@ func main() {
 		<-sigCh
 
 		slog.Info("shutting down...")
+		hubCancel()
 		sched.Stop()
 
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
