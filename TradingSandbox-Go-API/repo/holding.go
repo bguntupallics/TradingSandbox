@@ -92,3 +92,9 @@ func (r *HoldingRepo) DeleteAllByUser(ctx context.Context, userID int64) error {
 	_, err := r.db.ExecContext(ctx, `DELETE FROM holdings WHERE user_id = $1`, userID)
 	return err
 }
+
+func (r *HoldingRepo) FindAllDistinctSymbols(ctx context.Context) ([]string, error) {
+	var symbols []string
+	err := r.db.SelectContext(ctx, &symbols, `SELECT DISTINCT symbol FROM holdings ORDER BY symbol`)
+	return symbols, err
+}

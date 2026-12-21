@@ -53,6 +53,12 @@ func (r *WatchlistRepo) DeleteByUserAndSymbol(ctx context.Context, userID int64,
 	return nil
 }
 
+func (r *WatchlistRepo) FindAllDistinctSymbols(ctx context.Context) ([]string, error) {
+	var symbols []string
+	err := r.db.SelectContext(ctx, &symbols, `SELECT DISTINCT symbol FROM watchlist_items ORDER BY symbol`)
+	return symbols, err
+}
+
 func (r *WatchlistRepo) FindOne(ctx context.Context, userID int64, symbol string) (*model.WatchlistItem, error) {
 	var w model.WatchlistItem
 	err := r.db.GetContext(ctx, &w,

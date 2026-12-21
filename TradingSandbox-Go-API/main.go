@@ -223,6 +223,9 @@ func main() {
 	defer schedCancel()
 	sched.Start(schedCtx, snapshotSvc)
 
+	// Prewarm popular company info in background
+	go service.PrewarmCompanyInfo(ctx, priceSvc, holdingRepo, watchlistRepo)
+
 	// Start server
 	addr := fmt.Sprintf(":%d", cfg.Port)
 	srv := &http.Server{

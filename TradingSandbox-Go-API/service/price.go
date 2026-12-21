@@ -38,6 +38,11 @@ type PriceService struct {
 	statusMu      sync.Mutex
 	cachedStatus  *dto.MarketStatusDTO
 	statusFetched time.Time
+
+	// In-memory caches
+	tradeCache      *ttlCache[*dto.TradeResponseDTO]
+	companyCache    *ttlCache[*dto.CompanyInfoDTO]
+	searchCache     *ttlCache[*dto.StockSearchResultDTO]
 }
 
 func NewPriceService(baseURL, accessKey string, priceRepo *repo.DailyPriceRepo) *PriceService {
@@ -47,7 +52,10 @@ func NewPriceService(baseURL, accessKey string, priceRepo *repo.DailyPriceRepo) 
 		client: &http.Client{
 			Timeout: 10 * time.Second,
 		},
-		priceRepo: priceRepo,
+		priceRepo:    priceRepo,
+		tradeCache:   newTTLCache[*dto.TradeResponseDTO](5*time.Second, 200),
+		companyCache: newTTLCache[*dto.CompanyInfoDTO](30*time.Minute, 200),
+		searchCache:  newTTLCache[*dto.StockSearchResultDTO](5*time.Minute, 500),
 	}
 }
 
@@ -80,6 +88,9 @@ func (s *PriceService) doGet(ctx context.Context, path string) ([]byte, error) {
 }
 
 func (s *PriceService) GetLatestTrade(ctx context.Context, symbol string) (*dto.TradeResponseDTO, error) {
+	if cached, ok := s.tradeCache.Get(symbol); ok {
+		return cached, nil
+	}
 	body, err := s.doGet(ctx, "/latest-trade/"+symbol)
 	if err != nil {
 		return nil, err
@@ -88,6 +99,7 @@ func (s *PriceService) GetLatestTrade(ctx context.Context, symbol string) (*dto.
 	if err := json.Unmarshal(body, &result); err != nil {
 		return nil, err
 	}
+	s.tradeCache.Set(symbol, &result)
 	return &result, nil
 }
 
@@ -114,6 +126,10 @@ func (s *PriceService) FetchMarketStatus(ctx context.Context) (*dto.MarketStatus
 }
 
 func (s *PriceService) SearchStocks(ctx context.Context, query string, limit int) (*dto.StockSearchResultDTO, error) {
+	cacheKey := fmt.Sprintf("%s:%d", query, limit)
+	if cached, ok := s.searchCache.Get(cacheKey); ok {
+		return cached, nil
+	}
 	path := fmt.Sprintf("/search/%s?limit=%d", query, limit)
 	body, err := s.doGet(ctx, path)
 	if err != nil {
@@ -124,6 +140,7 @@ func (s *PriceService) SearchStocks(ctx context.Context, query string, limit int
 	if err := json.Unmarshal(body, &result); err != nil {
 		return &dto.StockSearchResultDTO{Suggestions: []dto.StockSuggestionDTO{}}, nil
 	}
+	s.searchCache.Set(cacheKey, &result)
 	return &result, nil
 }
 
@@ -143,6 +160,9 @@ func (s *PriceService) ValidateSymbol(ctx context.Context, symbol string) (*dto.
 }
 
 func (s *PriceService) GetCompanyInfo(ctx context.Context, symbol string) (*dto.CompanyInfoDTO, error) {
+	if cached, ok := s.companyCache.Get(symbol); ok {
+		return cached, nil
+	}
 	body, err := s.doGet(ctx, "/company-info/"+symbol)
 	if err != nil {
 		return nil, fmt.Errorf("company info not found for %s", symbol)
@@ -152,6 +172,7 @@ func (s *PriceService) GetCompanyInfo(ctx context.Context, symbol string) (*dto.
 		return nil, err
 	}
 	result := raw.ToDTO()
+	s.companyCache.Set(symbol, &result)
 	return &result, nil
 }
 

@@ -135,6 +135,7 @@ http_session = create_retry_session()
 # ─── Caches ─────────────────────────────────────────────────────────────────────
 latest_trade_cache = TTLCache(maxsize=200, ttl=5)       # 5-second TTL for latest trades
 market_status_cache = TTLCache(maxsize=1, ttl=30)       # 30-second TTL for market status
+company_info_cache = TTLCache(maxsize=200, ttl=3600)    # 1-hour TTL for company info
 
 # ─── Asset list cache (loaded once, refreshed hourly) ────────────────────────
 _asset_cache_lock = threading.Lock()
@@ -184,7 +185,7 @@ def _get_assets() -> list[dict]:
         return _cached_assets
 
 # ─── Thread pool for yfinance timeout ───────────────────────────────────────────
-yf_executor = ThreadPoolExecutor(max_workers=4)
+yf_executor = ThreadPoolExecutor(max_workers=8)
 
 
 # ─── Models ────────────────────────────────────────────────────────────────────
@@ -497,6 +498,9 @@ def get_company_info(symbol: str, request: Request):
     """Get company info and key statistics for a stock symbol."""
     symbol = validate_symbol(symbol)
 
+    if symbol in company_info_cache:
+        return company_info_cache[symbol]
+
     try:
         future = yf_executor.submit(_fetch_yf_info, symbol)
         info = future.result(timeout=10)
@@ -509,7 +513,7 @@ def get_company_info(symbol: str, request: Request):
     if not info or not info.get("shortName"):
         raise HTTPException(status_code=404, detail=f"Company info not available for {symbol}")
 
-    return CompanyInfo(
+    result = CompanyInfo(
         symbol=symbol,
         name=info.get("shortName") or info.get("longName"),
         sector=info.get("sector"),
@@ -524,6 +528,8 @@ def get_company_info(symbol: str, request: Request):
         avg_volume=info.get("averageVolume"),
         beta=info.get("beta"),
     )
+    company_info_cache[symbol] = result
+    return result
 
 
 # ─── Include protected router ────────────────────────────────────────────────────
