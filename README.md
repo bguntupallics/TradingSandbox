@@ -1,6 +1,6 @@
 # TradingSandbox
 
-A Robinhood-style paper trading platform where you trade with fake money at real market prices. Built with React, Spring Boot, Python FastAPI, and PostgreSQL.
+A Robinhood-style paper trading platform where you trade with fake money at real market prices. Built with React, Go, Python FastAPI, and PostgreSQL.
 
 ## Features
 
@@ -11,12 +11,13 @@ A Robinhood-style paper trading platform where you trade with fake money at real
 - **Portfolio history chart** tracking value over time
 - **Watchlist** to track stocks you're interested in
 - **In-app notifications** for trades, queued orders, account events
+- **Google OAuth2** sign-in/sign-up
 - **Password reset** and **account reset** (back to $100k)
 - **Dark/light mode**
 
 ## Prerequisites
 
-- Java 17 (JDK)
+- Go 1.23+
 - Node.js 20+
 - Python 3.8+
 - Docker Desktop (for PostgreSQL)
@@ -65,6 +66,7 @@ Services will be available at:
 ./builder test-api         # API tests
 ./builder test-frontend    # Frontend tests + lint
 ./builder test-data        # Python tests
+./builder test-integration # Integration tests (auto-starts services)
 
 # Other
 ./builder clean            # Clean all build artifacts
@@ -81,7 +83,7 @@ All commands are also available via `make` (e.g., `make run-all`, `make db-start
 
 | File | Purpose |
 |------|---------|
-| `TradingSandboxAPI/.env` | Database URL, JWT secret, FastAPI access key |
+| `TradingSandbox-Go-API/.env` | Database URL, JWT secret, FastAPI access key |
 | `DataAcquisition/.env` | Alpaca API keys, access key hash |
 | `TradingSandbox-FrontEnd/.env` | API base URL |
 
@@ -89,10 +91,20 @@ Run `./builder setup` to generate these with defaults. You only need to add your
 
 ### Build Config
 
-[bb.config](bb.config) controls service ports, Spring profiles, and build options.
+[bb.config](bb.config) controls service ports and build options.
 
 ## Project Structure
 
-- **TradingSandboxAPI/** — Java Spring Boot REST API (auth, trading, portfolio, notifications)
+- **TradingSandbox-Go-API/** — Go REST API (chi router, sqlx, JWT auth, OAuth2, trading engine)
 - **TradingSandbox-FrontEnd/** — React/TypeScript frontend (Vite, Recharts, Lucide icons)
 - **DataAcquisition/** — Python FastAPI service (Alpaca market data, yfinance company info)
+- **infrastructure/** — Terraform (AWS EC2), health watchdog, CloudWatch logging
+
+## Deployment
+
+Pushes to `main` auto-deploy to EC2 via GitHub Actions. The deploy:
+1. Builds Docker images first (old containers keep running until build succeeds)
+2. Swaps to new containers with `docker-compose up -d`
+3. Installs a health watchdog cron that auto-restarts unhealthy containers
+
+Manual deploy: `./deploy.sh <SERVER_IP>` (runs integration tests first).

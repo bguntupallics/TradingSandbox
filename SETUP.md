@@ -2,29 +2,18 @@
 
 ## Prerequisites Installation
 
-### 1. Install Java (JDK 17)
-
-The API requires Java 17. Install it with:
+### 1. Install Go (1.23+)
 
 ```bash
+# macOS (Homebrew)
+brew install go
+
 # Ubuntu/Debian/WSL2
-sudo apt-get update
-sudo apt-get install -y openjdk-17-jdk
+sudo snap install go --classic
+# Or download from https://go.dev/dl/
 
 # Verify installation
-java -version
-```
-
-After installing, set JAVA_HOME (add to ~/.zshrc):
-
-```bash
-export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
-export PATH=$JAVA_HOME/bin:$PATH
-```
-
-Then reload your shell:
-```bash
-source ~/.zshrc
+go version
 ```
 
 ### 2. Install Node.js (for Frontend)
@@ -46,18 +35,17 @@ sudo apt-get install -y nodejs npm
 sudo apt-get install -y python3 python3-pip python3-venv
 ```
 
-### 4. Install PostgreSQL (Optional - for local development)
+### 4. Install Docker (for PostgreSQL)
 
 ```bash
-sudo apt-get install -y postgresql postgresql-contrib
-```
+# macOS
+brew install --cask docker
 
-Or use Docker:
-```bash
+# Ubuntu/Debian
 sudo apt-get install -y docker.io docker-compose
 ```
 
-### 5. Install Make (Optional - for Makefile support)
+### 5. Install Make (Optional)
 
 ```bash
 sudo apt-get install -y build-essential
@@ -69,35 +57,34 @@ After installing the prerequisites:
 
 ```bash
 # 1. Setup environment variables
-cp .env.example TradingSandboxAPI/.env
-# Edit TradingSandboxAPI/.env with your actual credentials
+./builder setup
 
-# 2. Build all services
+# 2. Add your Alpaca API keys to DataAcquisition/.env
+
+# 3. Build all services
 ./builder build
 
-# 3. Run tests
+# 4. Run tests
 ./builder test
 
-# 4. Start all services
+# 5. Start all services
 ./builder run-all
 ```
 
 ## Troubleshooting
 
-### Maven wrapper issues
-If you see "cannot open maven-wrapper.properties", the wrapper files are missing.
-They should now be in place. Just install Java and try again.
-
-### JAVA_HOME not set
-Add to ~/.zshrc:
+### Permission denied on ./builder
 ```bash
-export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
-export PATH=$JAVA_HOME/bin:$PATH
+chmod +x ./builder
 ```
-Then reload: `source ~/.zshrc`
 
-### Permission denied on ./bb
-Run:
+### Go module issues
 ```bash
-chmod +x ./bb
+cd TradingSandbox-Go-API && go mod tidy
+```
+
+### Database connection refused
+Make sure PostgreSQL is running:
+```bash
+./builder db-start
 ```

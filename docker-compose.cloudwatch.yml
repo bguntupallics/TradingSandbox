@@ -1,5 +1,3 @@
-version: '3.8'
-
 # CloudWatch Logs override — use with:
 #   docker-compose -f docker-compose.prod.yml -f docker-compose.cloudwatch.yml up -d
 #
