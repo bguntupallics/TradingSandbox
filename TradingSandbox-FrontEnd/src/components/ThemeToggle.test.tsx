@@ -9,14 +9,14 @@ vi.mock('../contexts/ThemeContext', () => ({
 }));
 
 vi.mock('../services/api', () => ({
-    fetchWithJwt: vi.fn(),
+    fetchApi: vi.fn(),
 }));
 
 import { useTheme } from '../contexts/ThemeContext';
-import { fetchWithJwt } from '../services/api';
+import { fetchApi } from '../services/api';
 
 const mockUseTheme = vi.mocked(useTheme);
-const mockFetchWithJwt = vi.mocked(fetchWithJwt);
+const mockFetchWithJwt = vi.mocked(fetchApi);
 
 describe('ThemeToggle', () => {
     const mockToggleTheme = vi.fn();

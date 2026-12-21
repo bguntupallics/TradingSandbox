@@ -16,7 +16,7 @@ vi.mock('recharts', () => ({
 }));
 
 vi.mock('../services/api', () => ({
-    fetchWithJwt: vi.fn(),
+    fetchApi: vi.fn(),
     fetchPricesByPeriod: vi.fn(),
     searchStocks: vi.fn(),
     validateStock: vi.fn(),
@@ -24,9 +24,9 @@ vi.mock('../services/api', () => ({
     executeTrade: vi.fn(),
 }));
 
-import { fetchWithJwt, fetchPricesByPeriod, searchStocks, validateStock } from '../services/api';
+import { fetchApi, fetchPricesByPeriod, searchStocks, validateStock } from '../services/api';
 
-const mockFetchWithJwt = vi.mocked(fetchWithJwt);
+const mockFetchWithJwt = vi.mocked(fetchApi);
 const mockFetchPricesByPeriod = vi.mocked(fetchPricesByPeriod);
 const mockSearchStocks = vi.mocked(searchStocks);
 const mockValidateStock = vi.mocked(validateStock);
