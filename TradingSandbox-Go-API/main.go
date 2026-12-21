@@ -108,7 +108,14 @@ func main() {
 	priceHub := ws.NewHub(priceSvc)
 	hubCtx, hubCancel := context.WithCancel(ctx)
 	defer hubCancel()
-	go priceHub.Run(hubCtx)
+	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				slog.Error("WebSocket hub panicked", "err", r)
+			}
+		}()
+		priceHub.Run(hubCtx)
+	}()
 
 	wsHandler := handler.NewWSHandler(priceHub, jwtMgr)
 
