@@ -1,7 +1,7 @@
 from fastapi import FastAPI, APIRouter, HTTPException, Depends, Security, status
 from fastapi.security.api_key import APIKeyHeader
-from datetime import datetime, timezone
-from typing import Optional
+from datetime import datetime, timezone, timedelta
+from typing import Optional, List
 from pydantic import BaseModel, Field, ConfigDict
 import requests
 from requests.adapters import HTTPAdapter
@@ -529,6 +529,60 @@ def get_company_info(symbol: str, request: Request):
         beta=info.get("beta"),
     )
     company_info_cache[symbol] = result
+    return result
+
+
+# ─── Stock Splits ─────────────────────────────────────────────────────────────
+
+def _fetch_splits(symbol: str, cutoff_date: datetime) -> tuple[str, list[dict]]:
+    """Fetch splits for a symbol from yfinance, returning only those after cutoff_date."""
+    try:
+        ticker = yf.Ticker(symbol)
+        splits = ticker.splits  # pandas Series: DatetimeIndex → float ratio
+        if splits is None or splits.empty:
+            return symbol, []
+        results = []
+        for dt, ratio in splits.items():
+            # dt is a pandas Timestamp (tz-aware or naive)
+            split_date = dt.to_pydatetime().replace(tzinfo=None)
+            if split_date >= cutoff_date:
+                results.append({
+                    "date": split_date.strftime("%Y-%m-%d"),
+                    "ratio": float(ratio),
+                })
+        return symbol, results
+    except Exception as e:
+        logger.warning("Failed to fetch splits for %s: %s", symbol, e)
+        return symbol, []
+
+
+@api_router.post("/splits/batch")
+@limiter.limit("10/minute")
+def get_batch_splits(symbols: List[str], request: Request, days: int = 7):
+    """Get recent stock splits for a batch of symbols.
+
+    Returns only symbols that had splits within the lookback window.
+    """
+    if not symbols:
+        return {}
+    if len(symbols) > 500:
+        raise HTTPException(status_code=400, detail="Too many symbols (max 500)")
+
+    cutoff = datetime.now() - timedelta(days=days)
+    result = {}
+
+    futures = {
+        yf_executor.submit(_fetch_splits, s.upper().strip(), cutoff): s
+        for s in symbols
+    }
+    for future in futures:
+        try:
+            sym, splits = future.result(timeout=15)
+            if splits:
+                result[sym] = splits
+        except Exception as e:
+            logger.warning("Split fetch timed out or failed: %s", e)
+
     return result
 
 

@@ -48,3 +48,8 @@ func (r *DailyPriceRepo) BatchInsert(ctx context.Context, prices []model.DailyPr
 		prices)
 	return err
 }
+
+func (r *DailyPriceRepo) DeleteBySymbol(ctx context.Context, symbol string) error {
+	_, err := r.db.ExecContext(ctx, `DELETE FROM daily_prices WHERE symbol = $1`, symbol)
+	return err
+}

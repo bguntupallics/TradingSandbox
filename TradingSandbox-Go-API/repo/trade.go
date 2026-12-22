@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/jmoiron/sqlx"
+	"github.com/shopspring/decimal"
 
 	"github.com/bhargavguntupalli/tradingsandbox-go-api/model"
 )
@@ -55,5 +56,26 @@ func (r *TradeRepo) CreateDirect(ctx context.Context, t *model.Trade) error {
 
 func (r *TradeRepo) DeleteAllByUser(ctx context.Context, userID int64) error {
 	_, err := r.db.ExecContext(ctx, `DELETE FROM trades WHERE user_id = $1`, userID)
+	return err
+}
+
+func (r *TradeRepo) FindAllBySymbol(ctx context.Context, symbol string) ([]model.Trade, error) {
+	var trades []model.Trade
+	err := r.db.SelectContext(ctx, &trades,
+		`SELECT * FROM trades WHERE symbol = $1`, symbol)
+	return trades, err
+}
+
+func (r *TradeRepo) FindDistinctSymbols(ctx context.Context) ([]string, error) {
+	var symbols []string
+	err := r.db.SelectContext(ctx, &symbols,
+		`SELECT DISTINCT symbol FROM trades ORDER BY symbol`)
+	return symbols, err
+}
+
+func (r *TradeRepo) UpdateSplitAdjustment(ctx context.Context, id int64, quantity, pricePerShare decimal.Decimal) error {
+	_, err := r.db.ExecContext(ctx,
+		`UPDATE trades SET quantity = $1, price_per_share = $2 WHERE id = $3`,
+		quantity, pricePerShare, id)
 	return err
 }

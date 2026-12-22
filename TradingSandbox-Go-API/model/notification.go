@@ -24,4 +24,5 @@ const (
 	NotifAccountReset     = "ACCOUNT_RESET"
 	NotifPasswordReset    = "PASSWORD_RESET"
 	NotifWelcome          = "WELCOME"
+	NotifStockSplit       = "STOCK_SPLIT"
 )

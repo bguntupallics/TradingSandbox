@@ -58,11 +58,18 @@ func main() {
 	snapshotRepo := repo.NewPortfolioSnapshotRepo(database)
 	watchlistRepo := repo.NewWatchlistRepo(database)
 	dailyPriceRepo := repo.NewDailyPriceRepo(database)
+	stockSplitRepo := repo.NewStockSplitRepo(database)
 	emailTokenRepo := repo.NewEmailVerificationTokenRepo(database)
 	passwordTokenRepo := repo.NewPasswordResetTokenRepo(database)
 
 	// Seed data
 	ctx := context.Background()
+
+	// Ensure stock_splits table exists
+	if err := stockSplitRepo.EnsureTable(ctx); err != nil {
+		slog.Error("failed to ensure stock_splits table", "err", err)
+		os.Exit(1)
+	}
 	if err := seedData(ctx, cfg, roleRepo, userRepo); err != nil {
 		slog.Error("failed to seed data", "err", err)
 		os.Exit(1)
@@ -92,6 +99,7 @@ func main() {
 	userSvc := service.NewUserService(userRepo, roleRepo, emailTokenRepo, passwordTokenRepo, tradeRepo, holdingRepo, pendingOrderRepo, snapshotRepo, notifRepo, emailSvc)
 	authSvc := service.NewAuthService(userRepo, roleRepo, jwtMgr)
 	tradingSvc := service.NewTradingService(userRepo, tradeRepo, holdingRepo, pendingOrderRepo, notifRepo, priceSvc, snapshotSvc)
+	splitSvc := service.NewSplitService(holdingRepo, tradeRepo, pendingOrderRepo, stockSplitRepo, notifRepo, dailyPriceRepo, userRepo, priceSvc)
 	watchlistSvc := service.NewWatchlistService(watchlistRepo, userRepo, priceSvc)
 
 	// Initialize handlers
@@ -218,10 +226,10 @@ func main() {
 	})
 
 	// Start schedulers
-	sched := scheduler.New(tradingSvc, snapshotSvc, priceSvc)
+	sched := scheduler.New(tradingSvc, snapshotSvc, priceSvc, splitSvc)
 	schedCtx, schedCancel := context.WithCancel(ctx)
 	defer schedCancel()
-	sched.Start(schedCtx, snapshotSvc)
+	sched.Start(schedCtx, snapshotSvc, splitSvc)
 
 	// Prewarm popular company info in background
 	go service.PrewarmCompanyInfo(ctx, priceSvc, holdingRepo, watchlistRepo)

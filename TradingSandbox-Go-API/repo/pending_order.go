@@ -6,6 +6,7 @@ import (
 	"errors"
 
 	"github.com/jmoiron/sqlx"
+	"github.com/shopspring/decimal"
 
 	"github.com/bhargavguntupalli/tradingsandbox-go-api/model"
 )
@@ -59,5 +60,18 @@ func (r *PendingOrderRepo) Update(ctx context.Context, o *model.PendingOrder) er
 
 func (r *PendingOrderRepo) DeleteAllByUser(ctx context.Context, userID int64) error {
 	_, err := r.db.ExecContext(ctx, `DELETE FROM pending_orders WHERE user_id = $1`, userID)
+	return err
+}
+
+func (r *PendingOrderRepo) FindPendingSellsBySymbol(ctx context.Context, symbol string) ([]model.PendingOrder, error) {
+	var orders []model.PendingOrder
+	err := r.db.SelectContext(ctx, &orders,
+		`SELECT * FROM pending_orders WHERE symbol = $1 AND type = 'SELL' AND status = 'PENDING'`, symbol)
+	return orders, err
+}
+
+func (r *PendingOrderRepo) UpdateQuantity(ctx context.Context, id int64, quantity decimal.Decimal) error {
+	_, err := r.db.ExecContext(ctx,
+		`UPDATE pending_orders SET quantity = $1 WHERE id = $2`, quantity, id)
 	return err
 }

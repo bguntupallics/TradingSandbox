@@ -98,3 +98,10 @@ func (r *HoldingRepo) FindAllDistinctSymbols(ctx context.Context) ([]string, err
 	err := r.db.SelectContext(ctx, &symbols, `SELECT DISTINCT symbol FROM holdings ORDER BY symbol`)
 	return symbols, err
 }
+
+func (r *HoldingRepo) FindAllBySymbol(ctx context.Context, symbol string) ([]model.Holding, error) {
+	var holdings []model.Holding
+	err := r.db.SelectContext(ctx, &holdings,
+		`SELECT * FROM holdings WHERE symbol = $1`, symbol)
+	return holdings, err
+}
