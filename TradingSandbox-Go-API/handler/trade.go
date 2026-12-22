@@ -108,7 +108,7 @@ func (h *TradeHandler) CancelPendingOrder(w http.ResponseWriter, r *http.Request
 		handleServiceError(w, r, err)
 		return
 	}
-	w.WriteHeader(http.StatusOK)
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (h *TradeHandler) GetPortfolioHistory(w http.ResponseWriter, r *http.Request) {

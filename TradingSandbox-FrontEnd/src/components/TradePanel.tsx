@@ -40,6 +40,7 @@ export default function TradePanel({ symbol, latestPrice, onTradeComplete }: Tra
     const parsedQuantity = parseFloat(quantity);
     const isValidQuantity = !isNaN(parsedQuantity) && parsedQuantity >= 0.01;
     const estimatedTotal = isValidQuantity && latestPrice ? parsedQuantity * latestPrice : 0;
+    const insufficientFunds = tradeType === 'BUY' && balance !== null && estimatedTotal > 0 && estimatedTotal > balance;
 
     const handleQuantityChange = (value: string) => {
         // Allow up to 2 decimal places
@@ -157,13 +158,19 @@ export default function TradePanel({ symbol, latestPrice, onTradeComplete }: Tra
                         <span>${balance.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                     </div>
                 )}
+
+                {insufficientFunds && (
+                    <p style={{ color: 'var(--accent-red)', fontSize: '0.85rem', margin: '0.5rem 0 0' }}>
+                        Insufficient funds for this order
+                    </p>
+                )}
             </div>
 
             {!showConfirmation && !result && (
                 <button
                     className={`trade-submit-btn ${tradeType === 'BUY' ? 'buy' : 'sell'}`}
                     onClick={handleReview}
-                    disabled={!isValidQuantity || isSubmitting}
+                    disabled={!isValidQuantity || isSubmitting || insufficientFunds}
                 >
                     Review {tradeType === 'BUY' ? 'Buy' : 'Sell'} Order
                 </button>
