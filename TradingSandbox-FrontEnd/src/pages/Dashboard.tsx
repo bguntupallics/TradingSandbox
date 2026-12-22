@@ -217,18 +217,18 @@ export default function Dashboard() {
         ? chartData[chartData.length - 1].y >= chartData[0].y
         : true;
 
-    const yAxisFormatter = useMemo(() => {
-        if (chartData.length === 0) return (v: number) => `$${v.toFixed(0)}`;
+    const yAxisRange = useMemo(() => {
+        if (chartData.length === 0) return { min: 0, max: 1, range: 1 };
         const values = chartData.map(d => d.y);
         const min = Math.min(...values);
         const max = Math.max(...values);
-        const range = max - min;
+        return { min, max, range: max - min };
+    }, [chartData]);
+
+    const yAxisFormatter = useMemo(() => {
+        const { range } = yAxisRange;
 
         return (v: number): string => {
-            // When the range is tiny, show full dollar values so each tick is distinct
-            if (range < 10) {
-                return `$${v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-            }
             if (range < 500) {
                 return `$${v.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
             }
@@ -242,7 +242,7 @@ export default function Dashboard() {
             }
             return `$${v.toFixed(0)}`;
         };
-    }, [chartData]);
+    }, [yAxisRange]);
 
     // For 1W, compute tick positions (first index of each trading day) and a formatter
     const weeklyTickConfig = useMemo(() => {
@@ -295,12 +295,20 @@ export default function Dashboard() {
         };
     }, [isIntraday, chartData, weeklyTickConfig]);
 
-    const dashboardYAxisConfig = useMemo(() => ({
-        domain: ['auto', 'auto'] as ['auto', 'auto'],
-        tickFormatter: yAxisFormatter,
-        tickCount: 6,
-        width: 75,
-    }), [yAxisFormatter]);
+    const dashboardYAxisConfig = useMemo(() => {
+        const { min, max, range } = yAxisRange;
+        // When data is flat or nearly flat, Recharts can't generate ticks from auto domain.
+        // Provide an explicit domain with padding so the y-axis renders labels.
+        const domain: [number, number] | ['auto', 'auto'] = range < 1
+            ? [min - min * 0.005, max + max * 0.005]
+            : ['auto', 'auto'];
+        return {
+            domain,
+            tickFormatter: yAxisFormatter,
+            tickCount: 6,
+            width: 75,
+        };
+    }, [yAxisRange, yAxisFormatter]);
 
     const dashboardTooltipConfig = useMemo(() => ({
         formatter: (value: number) => [`$${value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, 'Value'] as [string, string],
