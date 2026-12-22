@@ -357,7 +357,6 @@ export default function Dashboard() {
         <div className="container dashboard fade-in">
             {/* Portfolio Value Header */}
             <div className="panel portfolio-header">
-                <span className="text-secondary">Total Portfolio Value</span>
                 <h2 className="portfolio-value">
                     {formatCurrency(displayPortfolioValue)}
                 </h2>
@@ -371,7 +370,6 @@ export default function Dashboard() {
             {/* Portfolio History Chart */}
             <div className="panel mt-1">
                     <div className="chart-header">
-                        <h3 style={{ margin: 0 }}>Portfolio History</h3>
                         <div className="time-period-selector" style={{ margin: 0 }}>
                             {(['1D', '1W', '1M', '3M', '6M', '1Y', '5Y', 'ALL'] as HistoryPeriod[]).map(p => (
                                 <button
