@@ -217,43 +217,34 @@ export default function Dashboard() {
         ? chartData[chartData.length - 1].y >= chartData[0].y
         : true;
 
-    const yAxisDomain = useMemo((): [number, number] => {
-        if (chartData.length === 0) return [0, 1];
+    const yAxisFormatter = useMemo(() => {
+        if (chartData.length === 0) return (v: number) => `$${v.toFixed(0)}`;
         const values = chartData.map(d => d.y);
         const min = Math.min(...values);
         const max = Math.max(...values);
         const range = max - min;
-        const mid = (min + max) / 2;
-        // 1D: use 0.5% of midpoint as minimum padding to stretch small intraday moves
-        // Other periods: 0.1% is enough
-        const minPadding = mid * (isIntraday ? 0.005 : 0.001);
-        const padding = Math.max(range * 0.05, minPadding);
-        return [min - padding, max + padding];
-    }, [chartData, isIntraday]);
 
-    const yAxisFormatter = useMemo(() => {
-        const [lo, hi] = yAxisDomain;
-        const range = hi - lo;
-
-        return (v: number): string => {
-            // When the visible range is small, show full dollar values for clarity
-            if (range < 100) {
-                return `$${v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-            }
-            if (range < 2_000) {
-                return `$${v.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
-            }
+        const format = (v: number): string => {
             if (v >= 1_000_000) {
                 const decimals = range < 10_000 ? 3 : range < 100_000 ? 2 : 1;
                 return `$${(v / 1_000_000).toFixed(decimals)}M`;
             }
             if (v >= 1_000) {
-                const decimals = range < 5_000 ? 2 : range < 50_000 ? 1 : 0;
+                const decimals = range < 500 ? 2 : range < 5_000 ? 1 : 0;
                 return `$${(v / 1_000).toFixed(decimals)}k`;
             }
             return `$${v.toFixed(0)}`;
         };
-    }, [yAxisDomain]);
+
+        // Deduplicate: if a tick would produce the same label as a previous one, hide it
+        const seen = new Set<string>();
+        return (v: number): string => {
+            const label = format(v);
+            if (seen.has(label)) return '';
+            seen.add(label);
+            return label;
+        };
+    }, [chartData]);
 
     // For 1W, compute tick positions (first index of each trading day) and a formatter
     const weeklyTickConfig = useMemo(() => {
@@ -307,11 +298,11 @@ export default function Dashboard() {
     }, [isIntraday, chartData, weeklyTickConfig]);
 
     const dashboardYAxisConfig = useMemo(() => ({
-        domain: yAxisDomain,
+        domain: ['auto', 'auto'] as ['auto', 'auto'],
         tickFormatter: yAxisFormatter,
         tickCount: 6,
         width: 75,
-    }), [yAxisDomain, yAxisFormatter]);
+    }), [yAxisFormatter]);
 
     const dashboardTooltipConfig = useMemo(() => ({
         formatter: (value: number) => [`$${value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, 'Value'] as [string, string],

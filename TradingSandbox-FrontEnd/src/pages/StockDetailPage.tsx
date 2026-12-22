@@ -178,10 +178,7 @@ export default function StockDetailPage() {
         const minPrice = prices.length > 0 ? Math.min(...prices) : 0;
         const maxPrice = prices.length > 0 ? Math.max(...prices) : 0;
         const range = maxPrice - minPrice;
-        const mid = (minPrice + maxPrice) / 2;
-        // 1D: 0.5% padding to stretch small intraday moves; other periods: 0.1%
-        const minPadding = mid * (isIntraday ? 0.005 : 0.001);
-        const pricePadding = Math.max(range * 0.05, minPadding) || 1;
+        const pricePadding = (range * 0.05) || 1;
         return {
             domain: [
                 Math.floor((minPrice - pricePadding) * 100) / 100,
