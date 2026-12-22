@@ -127,6 +127,7 @@ export default function Dashboard() {
     const [portfolioHistory, setPortfolioHistory] = useState<PortfolioSnapshot[]>([]);
     const [historyPeriod, setHistoryPeriod] = useState<HistoryPeriod>('1D');
     const [loading, setLoading] = useState(true);
+    const [historyLoading, setHistoryLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const navigate = useNavigate();
     const { showToast } = useToast();
@@ -156,9 +157,11 @@ export default function Dashboard() {
     // Refetch history when period changes
     useEffect(() => {
         if (loading) return;
+        setHistoryLoading(true);
         fetchPortfolioHistory(HISTORY_DAYS[historyPeriod])
             .then(setPortfolioHistory)
-            .catch(() => {});
+            .catch(() => {})
+            .finally(() => setHistoryLoading(false));
     }, [historyPeriod]);
 
     // Live price subscriptions for holdings + watchlist
@@ -364,6 +367,7 @@ export default function Dashboard() {
                             ))}
                         </div>
                     </div>
+                    <div style={{ opacity: historyLoading ? 0.3 : 1, transition: 'opacity 0.15s ease', pointerEvents: historyLoading ? 'none' : 'auto' }}>
                     <ResponsiveContainer width="100%" height={350}>
                         <AreaChart data={chartData} margin={{ top: 5, right: 10, bottom: 10, left: 5 }}>
                             <defs>
@@ -419,6 +423,7 @@ export default function Dashboard() {
                             />
                         </AreaChart>
                     </ResponsiveContainer>
+                    </div>
                 </div>
 
             {/* Buying Power */}
