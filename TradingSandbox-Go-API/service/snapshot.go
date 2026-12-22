@@ -73,24 +73,58 @@ func (s *SnapshotService) GetHistory(ctx context.Context, username string, days 
 	}
 
 	var snaps []model.PortfolioSnapshot
+	var windowStart time.Time
+	now := time.Now()
+
 	if days <= 0 {
 		snaps, err = s.snapshotRepo.FindByUserAll(ctx, user.ID)
 	} else {
-		after := time.Now().AddDate(0, 0, -days)
-		snaps, err = s.snapshotRepo.FindByUserAfterDate(ctx, user.ID, after)
+		windowStart = now.AddDate(0, 0, -days)
+		snaps, err = s.snapshotRepo.FindByUserAfterDate(ctx, user.ID, windowStart)
 	}
 	if err != nil {
 		return nil, err
 	}
 
-	result := make([]dto.PortfolioSnapshotDTO, len(snaps))
-	for i, snap := range snaps {
-		result[i] = dto.PortfolioSnapshotDTO{
+	initialBalance := decimal.NewFromFloat(100000.00)
+
+	// If no snapshots exist, return a flat line at current cash balance
+	// across the requested window.
+	if len(snaps) == 0 {
+		start := windowStart
+		if days <= 0 {
+			start = now.AddDate(0, 0, -1)
+		}
+		return []dto.PortfolioSnapshotDTO{
+			{Date: start.Format("2006-01-02"), TotalValue: user.CashBalance, CashBalance: user.CashBalance, HoldingsValue: decimal.Zero},
+			{Date: now.Format("2006-01-02"), TotalValue: user.CashBalance, CashBalance: user.CashBalance, HoldingsValue: decimal.Zero},
+		}, nil
+	}
+
+	result := make([]dto.PortfolioSnapshotDTO, 0, len(snaps)+2)
+
+	// Backfill a flat line at the initial balance for the gap before the
+	// first real snapshot so the chart covers the entire requested window.
+	firstDate := snaps[0].SnapshotDate
+	if days > 0 && firstDate.After(windowStart.AddDate(0, 0, 1)) {
+		result = append(result, dto.PortfolioSnapshotDTO{
+			Date: windowStart.Format("2006-01-02"), TotalValue: initialBalance, CashBalance: initialBalance, HoldingsValue: decimal.Zero,
+		})
+		dayBefore := firstDate.AddDate(0, 0, -1)
+		if dayBefore.After(windowStart) {
+			result = append(result, dto.PortfolioSnapshotDTO{
+				Date: dayBefore.Format("2006-01-02"), TotalValue: initialBalance, CashBalance: initialBalance, HoldingsValue: decimal.Zero,
+			})
+		}
+	}
+
+	for _, snap := range snaps {
+		result = append(result, dto.PortfolioSnapshotDTO{
 			Date:          snap.SnapshotDate.Format("2006-01-02"),
 			TotalValue:    snap.TotalValue,
 			CashBalance:   snap.CashBalance,
 			HoldingsValue: snap.HoldingsValue,
-		}
+		})
 	}
 	return result, nil
 }
