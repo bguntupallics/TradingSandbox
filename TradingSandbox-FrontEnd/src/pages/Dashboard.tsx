@@ -236,12 +236,12 @@ export default function Dashboard() {
             return `$${v.toFixed(0)}`;
         };
 
-        // Deduplicate: if a tick would produce the same label as a previous one, hide it
-        const seen = new Set<string>();
+        // Deduplicate: hide tick if it produces the same label as the previous tick
+        let prev = '';
         return (v: number): string => {
             const label = format(v);
-            if (seen.has(label)) return '';
-            seen.add(label);
+            if (label === prev) return '';
+            prev = label;
             return label;
         };
     }, [chartData]);
