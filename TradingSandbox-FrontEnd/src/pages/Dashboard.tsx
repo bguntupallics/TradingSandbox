@@ -49,6 +49,33 @@ const formatDate = (dateStr: string) => {
     return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 };
 
+// Convert a timestamp to minutes since midnight in ET
+const toETMinutes = (dateStr: string): number => {
+    const d = new Date(dateStr);
+    const etTime = d.toLocaleTimeString('en-US', {
+        timeZone: 'America/New_York',
+        hour12: false,
+        hour: '2-digit',
+        minute: '2-digit',
+    });
+    const [h, m] = etTime.split(':').map(Number);
+    return h * 60 + m;
+};
+
+// Format minutes since midnight as a time label
+const formatMarketTime = (minutes: number): string => {
+    const h = Math.floor(minutes / 60);
+    const m = minutes % 60;
+    const period = h >= 12 ? 'PM' : 'AM';
+    const h12 = h > 12 ? h - 12 : h === 0 ? 12 : h;
+    if (m === 0) return `${h12} ${period}`;
+    return `${h12}:${m.toString().padStart(2, '0')} ${period}`;
+};
+
+const MARKET_OPEN = 9 * 60 + 30;  // 9:30 AM ET = 570
+const MARKET_CLOSE = 16 * 60;      // 4:00 PM ET = 960
+const MARKET_TICKS = [600, 720, 840, 960]; // 10 AM, 12 PM, 2 PM, 4 PM
+
 export default function Dashboard() {
     const [portfolio, setPortfolio] = useState<PortfolioData | null>(null);
     const [trades, setTrades] = useState<TradeHistoryItem[]>([]);
@@ -177,33 +204,45 @@ export default function Dashboard() {
 
     // Portfolio chart data — always show chart, flat line if no history
     const chartData = useMemo(() => {
+        const isIntraday = historyPeriod === '1D';
+
         if (portfolioHistory.length === 0) {
+            if (isIntraday) {
+                return [
+                    { date: MARKET_OPEN as string | number, value: portfolio.totalPortfolioValue },
+                    { date: MARKET_CLOSE as string | number, value: portfolio.totalPortfolioValue },
+                ];
+            }
             return [
-                { date: 'Start', value: portfolio.totalPortfolioValue },
-                { date: 'Now', value: portfolio.totalPortfolioValue },
+                { date: 'Start' as string | number, value: portfolio.totalPortfolioValue },
+                { date: 'Now' as string | number, value: portfolio.totalPortfolioValue },
             ];
         }
 
-        const isIntraday = historyPeriod === '1D';
-        const data = portfolioHistory.map(s => ({
-            date: isIntraday
-                ? new Date(s.date).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
-                : new Date(s.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
-            value: s.totalValue,
-        }));
+        if (isIntraday) {
+            const data: { date: string | number; value: number }[] = portfolioHistory.map(s => ({
+                date: toETMinutes(s.date),
+                value: s.totalValue,
+            }));
 
-        // For 1D, append/update a live point from WebSocket prices
-        if (isIntraday && livePortfolioValue !== null) {
-            const liveLabel = new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
-            const lastPoint = data[data.length - 1];
-            if (lastPoint && lastPoint.date === liveLabel) {
-                lastPoint.value = livePortfolioValue;
-            } else {
-                data.push({ date: liveLabel, value: livePortfolioValue });
+            // Append/update a live point from WebSocket prices
+            if (livePortfolioValue !== null) {
+                const nowMinutes = toETMinutes(new Date().toISOString());
+                const lastPoint = data[data.length - 1];
+                if (lastPoint && lastPoint.date === nowMinutes) {
+                    lastPoint.value = livePortfolioValue;
+                } else {
+                    data.push({ date: nowMinutes, value: livePortfolioValue });
+                }
             }
+
+            return data;
         }
 
-        return data;
+        return portfolioHistory.map(s => ({
+            date: new Date(s.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) as string | number,
+            value: s.totalValue,
+        }));
     }, [portfolioHistory, historyPeriod, livePortfolioValue, portfolio]);
 
     const chartPositive = chartData.length >= 2
@@ -243,7 +282,7 @@ export default function Dashboard() {
                             ))}
                         </div>
                     </div>
-                    <ResponsiveContainer width="100%" height={200}>
+                    <ResponsiveContainer width="100%" height={250}>
                         <AreaChart data={chartData} margin={{ top: 5, right: 10, bottom: 5, left: 10 }}>
                             <defs>
                                 <linearGradient id="portfolioGradient" x1="0" y1="0" x2="0" y2="1">
@@ -253,10 +292,15 @@ export default function Dashboard() {
                             </defs>
                             <XAxis
                                 dataKey="date"
+                                type={historyPeriod === '1D' ? 'number' : 'category'}
+                                domain={historyPeriod === '1D' ? [MARKET_OPEN, MARKET_CLOSE] : undefined}
+                                ticks={historyPeriod === '1D' ? MARKET_TICKS : undefined}
+                                tickFormatter={historyPeriod === '1D' ? formatMarketTime : undefined}
+                                allowDataOverflow={historyPeriod === '1D'}
                                 tick={{ fill: 'var(--text-secondary)', fontSize: 11 }}
                                 axisLine={false}
                                 tickLine={false}
-                                interval={Math.max(0, Math.ceil(chartData.length / 5) - 1)}
+                                interval={historyPeriod !== '1D' ? Math.max(0, Math.ceil(chartData.length / 5) - 1) : 0}
                             />
                             <YAxis
                                 tick={{ fill: 'var(--text-secondary)', fontSize: 11 }}
@@ -274,6 +318,9 @@ export default function Dashboard() {
                                     fontSize: '0.85rem',
                                 }}
                                 formatter={(value: number) => [`$${value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, 'Value']}
+                                labelFormatter={historyPeriod === '1D'
+                                    ? (label: number) => `${formatMarketTime(label)} ET`
+                                    : undefined}
                             />
                             <Area
                                 type="monotone"
@@ -281,6 +328,9 @@ export default function Dashboard() {
                                 stroke={chartPositive ? '#4caf50' : '#f44336'}
                                 strokeWidth={2}
                                 fill="url(#portfolioGradient)"
+                                isAnimationActive={true}
+                                animationDuration={historyPeriod === '1D' ? 800 : 300}
+                                animationEasing="ease-in-out"
                             />
                         </AreaChart>
                     </ResponsiveContainer>
