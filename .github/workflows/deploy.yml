@@ -77,7 +77,7 @@ jobs:
             if [ -f infrastructure/health-check.sh ]; then
               chmod +x infrastructure/health-check.sh
               sudo mkdir -p /etc/cron.d
-              echo '*/2 * * * * root /opt/tradingsandbox/infrastructure/health-check.sh' | sudo tee /etc/cron.d/tradingsandbox-watchdog > /dev/null
+              echo '* * * * * root /opt/tradingsandbox/infrastructure/health-check.sh' | sudo tee /etc/cron.d/tradingsandbox-watchdog > /dev/null
               sudo chmod 644 /etc/cron.d/tradingsandbox-watchdog
             fi
 
