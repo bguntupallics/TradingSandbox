@@ -28,7 +28,7 @@ import {
     Tooltip,
     ResponsiveContainer,
 } from 'recharts';
-type HistoryPeriod = '1W' | '1M' | '3M' | '6M' | '1Y' | 'ALL';
+type HistoryPeriod = '1W' | '1M' | '3M' | '6M' | '1Y' | '5Y' | 'ALL';
 
 const HISTORY_DAYS: Record<HistoryPeriod, number> = {
     '1W': 7,
@@ -36,6 +36,7 @@ const HISTORY_DAYS: Record<HistoryPeriod, number> = {
     '3M': 90,
     '6M': 180,
     '1Y': 365,
+    '5Y': 1825,
     'ALL': 9999,
 };
 
@@ -198,7 +199,7 @@ export default function Dashboard() {
                     <div className="chart-header">
                         <h3 style={{ margin: 0 }}>Portfolio History</h3>
                         <div className="time-period-selector" style={{ margin: 0 }}>
-                            {(['1W', '1M', '3M', 'ALL'] as HistoryPeriod[]).map(p => (
+                            {(['1W', '1M', '3M', '6M', '1Y', '5Y', 'ALL'] as HistoryPeriod[]).map(p => (
                                 <button
                                     key={p}
                                     className={`period-btn ${historyPeriod === p ? 'active' : ''}`}
