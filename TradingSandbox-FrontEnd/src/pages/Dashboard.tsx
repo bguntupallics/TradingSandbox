@@ -74,13 +74,27 @@ const formatMarketTime = (minutes: number): string => {
 
 const MARKET_OPEN = 9 * 60 + 30;  // 9:30 AM ET = 570
 const MARKET_CLOSE = 16 * 60;      // 4:00 PM ET = 960
-const MARKET_TICKS = [600, 720, 840, 960]; // 10 AM, 12 PM, 2 PM, 4 PM
+const MARKET_TICKS = [570, 600, 630, 660, 690, 720, 750, 780, 810, 840, 870, 900, 930, 960];
 
-// Smart Y-axis formatter that adapts to portfolio value magnitude
-const formatYAxis = (v: number): string => {
-    if (v >= 1_000_000) return `$${(v / 1_000_000).toFixed(1)}M`;
-    if (v >= 1_000) return `$${(v / 1_000).toFixed(1)}k`;
-    return `$${v.toFixed(0)}`;
+// Build a Y-axis formatter that adapts precision to the visible data range
+const buildYAxisFormatter = (data: { value: number }[]): ((v: number) => string) => {
+    if (data.length === 0) return (v) => `$${v.toFixed(0)}`;
+    const values = data.map(d => d.value);
+    const min = Math.min(...values);
+    const max = Math.max(...values);
+    const range = max - min;
+
+    return (v: number): string => {
+        if (v >= 1_000_000) {
+            const decimals = range < 10_000 ? 3 : range < 100_000 ? 2 : 1;
+            return `$${(v / 1_000_000).toFixed(decimals)}M`;
+        }
+        if (v >= 1_000) {
+            const decimals = range < 500 ? 2 : range < 5_000 ? 1 : 0;
+            return `$${(v / 1_000).toFixed(decimals)}k`;
+        }
+        return `$${v.toFixed(0)}`;
+    };
 };
 
 // Format timestamp string for 1W hourly chart tick labels
@@ -257,6 +271,8 @@ export default function Dashboard() {
         ? chartData[chartData.length - 1].value >= chartData[0].value
         : true;
 
+    const yAxisFormatter = useMemo(() => buildYAxisFormatter(chartData), [chartData]);
+
     const handleCancelOrder = async (orderId: number) => {
         try {
             await cancelPendingOrder(orderId);
@@ -352,14 +368,14 @@ export default function Dashboard() {
                                 tick={{ fill: 'var(--text-secondary)', fontSize: 11 }}
                                 axisLine={false}
                                 tickLine={false}
-                                interval={!isIntraday && !isWeekly ? Math.max(0, Math.ceil(chartData.length / 7) - 1) : 0}
+                                interval={isIntraday ? 'preserveStartEnd' : isWeekly ? 0 : Math.max(0, Math.ceil(chartData.length / 7) - 1)}
                             />
                             <YAxis
                                 tick={{ fill: 'var(--text-secondary)', fontSize: 11 }}
                                 axisLine={false}
                                 tickLine={false}
                                 width={75}
-                                tickFormatter={formatYAxis}
+                                tickFormatter={yAxisFormatter}
                                 domain={['auto', 'auto']}
                                 tickCount={6}
                             />
