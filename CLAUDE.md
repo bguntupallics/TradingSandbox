@@ -69,6 +69,23 @@ Individual: `make run-api`, `make run-frontend`, `make run-data`
 - **Other periods:** category x-axis with ~6 evenly-spaced ticks via `pickCategoryTicks`, always including today
 - **Colors:** green (#4caf50) for positive, red (#f44336) for negative, gradient fill
 
+## Deployment
+
+- **Domain:** https://bhargavguntupalli.com
+- **Host:** AWS EC2 instance, all services run as Docker containers via `docker-compose.prod.yml`
+- **CI/CD:** GitHub Actions (`.github/workflows/deploy.yml`) — every push to `main` SSHes into EC2, pulls latest, rebuilds containers, restarts
+- **Manual deploy:** `./deploy.sh <SERVER_IP>` — runs integration tests locally, rsyncs code to EC2, builds containers, restarts
+- **Secrets:** fetched from AWS SSM Parameter Store (`/tradingsandbox/prod/`) via `infrastructure/fetch-secrets.sh` → `.env.prod`
+- **Logs:** CloudWatch via `docker-compose.cloudwatch.yml` (awslogs driver)
+  - Log groups: `/tradingsandbox/api`, `/tradingsandbox/data-acq`, `/tradingsandbox/db`, `/tradingsandbox/frontend`
+  - Region: `us-west-2`
+- **Production compose:** `docker-compose -f docker-compose.prod.yml -f docker-compose.cloudwatch.yml up -d`
+- **Frontend:** served via Nginx on port 80 (container port 3000 → 80), Vite builds at image build time with `VITE_API_BASE_URL` arg
+- **Internal networking:** API (8080), DataAcquisition (8000), PostgreSQL (5432) all bound to 127.0.0.1 — only frontend is public-facing
+- **Nginx:** reverse proxy on EC2, routes `/api/` → API:8080, `/ws/` → WebSocket upgrade, `/` → frontend:3000
+- **Crons on EC2:** health watchdog (every minute), canary monitor (hourly → CloudWatch), DB backup (daily 4 AM UTC), disk cleanup (weekly Sunday 3 AM UTC)
+- **Tracking deploys:** `gh run list` to check GitHub Actions status
+
 ## Portfolio History
 - **Cron snapshot:** `scheduler.go` runs at 4:30 PM ET Mon-Fri, calls `SnapshotAllUsersWithHoldings`
 - **Registration/Reset seed:** `seedFlatHistory` in `service/user.go` bulk-inserts 5 years of daily $100k snapshots via `generate_series`
