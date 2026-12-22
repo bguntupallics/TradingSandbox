@@ -10,7 +10,7 @@ import yfinance as yf
 from alpaca.data.historical import StockHistoricalDataClient
 from alpaca.data.requests import StockBarsRequest
 from alpaca.data.timeframe import TimeFrame
-from alpaca.data.enums import DataFeed
+from alpaca.data.enums import Adjustment, DataFeed
 import os
 import re
 import logging
@@ -326,7 +326,8 @@ def get_stock_bars(
         multiplier=multiplier if timeframe in ["5Min", "15Min"] else None,
         start=start,
         end=end,
-        feed=DataFeed.IEX
+        feed=DataFeed.IEX,
+        adjustment=Adjustment.SPLIT,
     )
 
     try:

@@ -53,3 +53,11 @@ func (r *DailyPriceRepo) DeleteBySymbol(ctx context.Context, symbol string) erro
 	_, err := r.db.ExecContext(ctx, `DELETE FROM daily_prices WHERE symbol = $1`, symbol)
 	return err
 }
+
+func (r *DailyPriceRepo) DeleteAll(ctx context.Context) (int64, error) {
+	res, err := r.db.ExecContext(ctx, `DELETE FROM daily_prices`)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}

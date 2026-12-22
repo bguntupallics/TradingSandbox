@@ -70,6 +70,15 @@ func main() {
 		slog.Error("failed to ensure stock_splits table", "err", err)
 		os.Exit(1)
 	}
+
+	// One-time flush: clear daily price cache so it re-fetches with split-adjusted data.
+	// Safe to remove this block after the first deploy.
+	if n, err := dailyPriceRepo.DeleteAll(ctx); err != nil {
+		slog.Warn("failed to flush daily price cache", "err", err)
+	} else if n > 0 {
+		slog.Info("flushed stale daily price cache", "rows_deleted", n)
+	}
+
 	if err := seedData(ctx, cfg, roleRepo, userRepo); err != nil {
 		slog.Error("failed to seed data", "err", err)
 		os.Exit(1)
