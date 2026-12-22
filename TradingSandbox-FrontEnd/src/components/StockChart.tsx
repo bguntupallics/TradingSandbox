@@ -154,7 +154,7 @@ export default function StockChart({
                                 top: 10,
                                 right: 20,
                                 bottom: 20,
-                                left: 10,
+                                left: 5,
                             }}
                         >
                             <CartesianGrid
@@ -196,6 +196,7 @@ export default function StockChart({
                                 width={70}
                                 axisLine={false}
                                 tickLine={false}
+                                tickMargin={6}
                                 tickFormatter={(price: number) =>
                                     `$${price.toFixed(2)}`
                                 }

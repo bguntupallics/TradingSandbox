@@ -351,7 +351,7 @@ export default function Dashboard() {
                         </div>
                     </div>
                     <ResponsiveContainer width="100%" height={350}>
-                        <AreaChart data={chartData} margin={{ top: 5, right: 10, bottom: 5, left: 10 }}>
+                        <AreaChart data={chartData} margin={{ top: 5, right: 10, bottom: 10, left: 5 }}>
                             <defs>
                                 <linearGradient id="portfolioGradient" x1="0" y1="0" x2="0" y2="1">
                                     <stop offset="5%" stopColor={chartPositive ? '#4caf50' : '#f44336'} stopOpacity={0.3} />
@@ -368,12 +368,14 @@ export default function Dashboard() {
                                 tick={{ fill: 'var(--text-secondary)', fontSize: 11 }}
                                 axisLine={false}
                                 tickLine={false}
+                                tickMargin={8}
                                 interval={isIntraday ? 'preserveStartEnd' : isWeekly ? 0 : Math.max(0, Math.ceil(chartData.length / 7) - 1)}
                             />
                             <YAxis
                                 tick={{ fill: 'var(--text-secondary)', fontSize: 11 }}
                                 axisLine={false}
                                 tickLine={false}
+                                tickMargin={6}
                                 width={75}
                                 tickFormatter={yAxisFormatter}
                                 domain={['auto', 'auto']}
