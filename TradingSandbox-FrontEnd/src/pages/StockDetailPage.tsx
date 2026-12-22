@@ -177,7 +177,10 @@ export default function StockDetailPage() {
         const prices = priceData.map(d => d.closingPrice);
         const minPrice = prices.length > 0 ? Math.min(...prices) : 0;
         const maxPrice = prices.length > 0 ? Math.max(...prices) : 0;
-        const pricePadding = (maxPrice - minPrice) * 0.05 || 1;
+        const range = maxPrice - minPrice;
+        // Use at least 0.1% of the midpoint as padding so small changes are visible
+        const minPadding = ((minPrice + maxPrice) / 2) * 0.001;
+        const pricePadding = Math.max(range * 0.05, minPadding) || 1;
         return {
             domain: [
                 Math.floor((minPrice - pricePadding) * 100) / 100,
