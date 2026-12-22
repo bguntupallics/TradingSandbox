@@ -86,7 +86,14 @@ func (h *AccountHandler) DebitBalance(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *AccountHandler) ChangeTheme(w http.ResponseWriter, r *http.Request) {
-	user, err := h.userSvc.ToggleTheme(r.Context(), getUsername(r))
+	var req struct {
+		Theme string `json:"theme"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		respondError(w, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+	user, err := h.userSvc.SetTheme(r.Context(), getUsername(r), req.Theme)
 	if err != nil {
 		handleServiceError(w, r, err)
 		return

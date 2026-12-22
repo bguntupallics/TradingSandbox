@@ -13,6 +13,7 @@ import ForgotPasswordPage from "./pages/ForgotPasswordPage.tsx";
 import ResetPasswordPage from "./pages/ResetPasswordPage.tsx";
 import NotFoundPage from "./pages/NotFoundPage.tsx";
 import CompleteProfilePage from "./pages/CompleteProfilePage.tsx";
+import HelpPage from "./pages/HelpPage.tsx";
 
 export default function App() {
     return (
@@ -62,6 +63,13 @@ export default function App() {
                 <RequireAuth>
                     <LoggedInLayout>
                         <AccountPage />
+                    </LoggedInLayout>
+                </RequireAuth>
+            } />
+            <Route path="/help" element={
+                <RequireAuth>
+                    <LoggedInLayout>
+                        <HelpPage />
                     </LoggedInLayout>
                 </RequireAuth>
             } />

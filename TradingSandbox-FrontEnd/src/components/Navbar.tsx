@@ -4,7 +4,8 @@ import {
     Home,
     User,
     Search,
-    Bell
+    Bell,
+    HelpCircle
 } from 'lucide-react';
 import { ThemeToggle } from './ThemeToggle.tsx';
 import { fetchUnreadCount } from '../services/api';
@@ -72,6 +73,13 @@ export function Navbar() {
                     <NavLink to="/account" className="nav-item">
                         <User className="nav-icon"/>
                         <span className="nav-label">Account</span>
+                    </NavLink>
+                </li>
+
+                <li>
+                    <NavLink to="/help" className="nav-item">
+                        <HelpCircle className="nav-icon"/>
+                        <span className="nav-label">Help</span>
                     </NavLink>
                 </li>
             </ul>

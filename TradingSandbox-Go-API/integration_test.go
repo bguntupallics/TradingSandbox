@@ -311,26 +311,24 @@ func TestIntegration(t *testing.T) {
 			}
 		})
 
-		var initialTheme string
 		t.Run("GetTheme", func(t *testing.T) {
 			resp := client.get("/api/account/theme")
 			requireStatus(t, resp, 200)
 			b := readBody(t, resp)
 			s := string(bytes.TrimSpace(b))
 			s = trimQuotes(s)
-			if s != "LIGHT" && s != "DARK" {
-				t.Fatalf("theme = %q, want LIGHT or DARK", s)
+			if s != "LIGHT" && s != "DARK" && s != "SYSTEM" {
+				t.Fatalf("theme = %q, want LIGHT, DARK, or SYSTEM", s)
 			}
-			initialTheme = s
 		})
 
 		t.Run("ChangeTheme", func(t *testing.T) {
-			resp := client.post("/api/account/change-theme", nil)
+			resp := client.post("/api/account/change-theme", map[string]string{"theme": "DARK"})
 			requireStatus(t, resp, 200)
 			m := readJSON(t, resp)
 			newTheme := m["themePreference"].(string)
-			if newTheme == initialTheme {
-				t.Fatalf("theme did not toggle: still %s", newTheme)
+			if newTheme != "DARK" {
+				t.Fatalf("theme = %q, want DARK", newTheme)
 			}
 		})
 

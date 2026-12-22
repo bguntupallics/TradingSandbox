@@ -112,7 +112,7 @@ func (s *UserService) RegisterNewUser(ctx context.Context, req dto.RegisterReque
 		FirstName:       strings.TrimSpace(req.FirstName),
 		LastName:        strings.TrimSpace(req.LastName),
 		EmailVerified:   false,
-		ThemePreference: "LIGHT",
+		ThemePreference: "SYSTEM",
 		CashBalance:     initialBalance,
 		RoleID:          role.ID,
 		AuthProvider:    "LOCAL",
@@ -303,16 +303,15 @@ func (s *UserService) DebitBalance(ctx context.Context, username string, amount 
 	return userToDTO(user), nil
 }
 
-func (s *UserService) ToggleTheme(ctx context.Context, username string) (*dto.UserDTO, error) {
+func (s *UserService) SetTheme(ctx context.Context, username, theme string) (*dto.UserDTO, error) {
+	if theme != "LIGHT" && theme != "DARK" && theme != "SYSTEM" {
+		return nil, fmt.Errorf("%w: theme must be LIGHT, DARK, or SYSTEM", ErrInvalidArgument)
+	}
 	user, err := s.userRepo.FindByUsername(ctx, username)
 	if err != nil || user == nil {
 		return nil, ErrNotFound
 	}
-	if user.ThemePreference == "LIGHT" {
-		user.ThemePreference = "DARK"
-	} else {
-		user.ThemePreference = "LIGHT"
-	}
+	user.ThemePreference = theme
 	if err := s.userRepo.Update(ctx, user); err != nil {
 		return nil, err
 	}

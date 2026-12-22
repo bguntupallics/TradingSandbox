@@ -212,7 +212,7 @@ func (h *OAuth2Handler) processOAuth2User(r *http.Request, claims *auth.GoogleCl
 		AuthProvider:    "GOOGLE",
 		EmailVerified:   true,
 		ProfileComplete: false,
-		ThemePreference: "LIGHT",
+		ThemePreference: "SYSTEM",
 		CashBalance:     decimal.NewFromFloat(100000.00),
 		RoleID:          role.ID,
 	}

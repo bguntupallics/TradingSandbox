@@ -2,10 +2,24 @@ import { useEffect, useRef } from 'react';
 import { useTheme } from '../contexts/ThemeContext';
 import { fetchApi } from '../services/api';
 
+type Theme = 'light' | 'dark' | 'system'
+
+const CYCLE: Theme[] = ['system', 'light', 'dark'];
+const LABELS: Record<Theme, string> = {
+    system: 'System',
+    light: 'Light',
+    dark: 'Dark',
+};
+const ICONS: Record<Theme, string> = {
+    system: '\uD83D\uDCBB',
+    light: '\u2600\uFE0F',
+    dark: '\uD83C\uDF19',
+};
+
 export function ThemeToggle() {
-    const { theme, toggleTheme } = useTheme();
-    const toggleRef = useRef(toggleTheme);
-    toggleRef.current = toggleTheme;
+    const { theme, setTheme } = useTheme();
+    const setThemeRef = useRef(setTheme);
+    setThemeRef.current = setTheme;
 
     // Sync initial theme from server (run once on mount)
     useEffect(() => {
@@ -13,10 +27,9 @@ export function ThemeToggle() {
         fetchApi<string>('/api/account/theme')
             .then(serverTheme => {
                 if (cancelled) return;
-                const normalized = serverTheme.toLowerCase();
-                const currentTheme = document.documentElement.classList.contains('dark') ? 'dark' : 'light';
-                if (normalized !== currentTheme) {
-                    toggleRef.current();
+                const normalized = serverTheme.toLowerCase() as Theme;
+                if (normalized === 'system' || normalized === 'light' || normalized === 'dark') {
+                    setThemeRef.current(normalized);
                 }
             })
             .catch(err => console.error('Failed to load theme:', err));
@@ -24,13 +37,15 @@ export function ThemeToggle() {
     }, []);
 
     const handleClick = async () => {
+        const idx = CYCLE.indexOf(theme);
+        const next = CYCLE[(idx + 1) % CYCLE.length];
         try {
-            // flip on server
             await fetchApi('/api/account/change-theme', {
-                method: 'POST'
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ theme: next.toUpperCase() }),
             });
-            // then flip locally
-            toggleTheme();
+            setTheme(next);
         } catch (err) {
             console.error('Failed to change theme:', err);
         }
@@ -41,7 +56,7 @@ export function ThemeToggle() {
             onClick={handleClick}
             className="theme-toggle-btn"
         >
-            {theme === 'dark' ? '🌙 Dark' : '☀️ Light'}
+            {ICONS[theme]} {LABELS[theme]}
         </button>
     );
 }

@@ -1,45 +1,68 @@
-import { createContext, useContext, useState, useEffect, type ReactNode } from 'react'
+import { createContext, useContext, useState, useEffect, useCallback, type ReactNode } from 'react'
 
-// 1. Define the shape of your context
+type Theme = 'light' | 'dark' | 'system'
+type ResolvedTheme = 'light' | 'dark'
+
 interface ThemeContextType {
-    theme: 'light' | 'dark'
-    toggleTheme: () => void
+    theme: Theme
+    resolvedTheme: ResolvedTheme
+    setTheme: (t: Theme) => void
 }
 
-// 2. Create it with a default (won’t actually be used)
 const ThemeContext = createContext<ThemeContextType>({
-    theme: 'light',
-    toggleTheme: () => {}
+    theme: 'system',
+    resolvedTheme: 'dark',
+    setTheme: () => {}
 })
 
-// 3. Provider component
+function getSystemTheme(): ResolvedTheme {
+    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+}
+
+function resolve(theme: Theme): ResolvedTheme {
+    return theme === 'system' ? getSystemTheme() : theme
+}
+
 export function ThemeProvider({ children }: { children: ReactNode }) {
-    const [theme, setTheme] = useState<'light' | 'dark'>(() => {
-        // 3a. On mount, read from localStorage or OS preference
-        const saved = localStorage.getItem('theme') as 'light' | 'dark' | null
-        if (saved) return saved
-        return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+    const [theme, setThemeState] = useState<Theme>(() => {
+        const saved = localStorage.getItem('theme') as Theme | null
+        if (saved === 'light' || saved === 'dark' || saved === 'system') return saved
+        return 'system'
     })
 
-    // 3b. Side effect: apply class & persist
+    const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>(() => resolve(theme))
+
+    // Apply CSS class and persist whenever theme or resolved theme changes
     useEffect(() => {
-        const root = document.documentElement
-        root.classList.toggle('dark', theme === 'dark')
+        const resolved = resolve(theme)
+        setResolvedTheme(resolved)
+        document.documentElement.classList.toggle('dark', resolved === 'dark')
         localStorage.setItem('theme', theme)
     }, [theme])
 
-    const toggleTheme = () => {
-        setTheme(curr => (curr === 'light' ? 'dark' : 'light'))
-    }
+    // Listen for OS theme changes when in system mode
+    useEffect(() => {
+        if (theme !== 'system') return
+
+        const mq = window.matchMedia('(prefers-color-scheme: dark)')
+        const handler = () => {
+            const resolved = getSystemTheme()
+            setResolvedTheme(resolved)
+            document.documentElement.classList.toggle('dark', resolved === 'dark')
+        }
+        mq.addEventListener('change', handler)
+        return () => mq.removeEventListener('change', handler)
+    }, [theme])
+
+    const setTheme = useCallback((t: Theme) => setThemeState(t), [])
 
     return (
-        <ThemeContext.Provider value={{ theme, toggleTheme }}>
+        <ThemeContext.Provider value={{ theme, resolvedTheme, setTheme }}>
             {children}
         </ThemeContext.Provider>
     )
 }
 
-// 4. Custom hook for easy consumption
 export function useTheme() {
     return useContext(ThemeContext)
 }
