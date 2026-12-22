@@ -76,6 +76,32 @@ const MARKET_OPEN = 9 * 60 + 30;  // 9:30 AM ET = 570
 const MARKET_CLOSE = 16 * 60;      // 4:00 PM ET = 960
 const MARKET_TICKS = [600, 720, 840, 960]; // 10 AM, 12 PM, 2 PM, 4 PM
 
+// Smart Y-axis formatter that adapts to portfolio value magnitude
+const formatYAxis = (v: number): string => {
+    if (v >= 1_000_000) return `$${(v / 1_000_000).toFixed(1)}M`;
+    if (v >= 1_000) return `$${(v / 1_000).toFixed(1)}k`;
+    return `$${v.toFixed(0)}`;
+};
+
+// Format epoch timestamp for 1W hourly chart labels
+const formatWeeklyTime = (epoch: number): string => {
+    const d = new Date(epoch);
+    return d.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'America/New_York' });
+};
+
+// Format epoch timestamp for 1W tooltip
+const formatWeeklyTooltip = (epoch: number): string => {
+    const d = new Date(epoch);
+    return d.toLocaleString('en-US', {
+        weekday: 'short',
+        month: 'short',
+        day: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+        timeZone: 'America/New_York',
+    }) + ' ET';
+};
+
 export default function Dashboard() {
     const [portfolio, setPortfolio] = useState<PortfolioData | null>(null);
     const [trades, setTrades] = useState<TradeHistoryItem[]>([]);
@@ -158,8 +184,10 @@ export default function Dashboard() {
     }, [portfolio, livePrices]);
 
     // Portfolio chart data — always show chart, flat line if no history
+    const isIntraday = historyPeriod === '1D';
+    const isWeekly = historyPeriod === '1W';
+
     const chartData = useMemo(() => {
-        const isIntraday = historyPeriod === '1D';
         const totalValue = portfolio?.totalPortfolioValue ?? 0;
 
         if (portfolioHistory.length === 0) {
@@ -195,11 +223,35 @@ export default function Dashboard() {
             return data;
         }
 
+        if (isWeekly) {
+            // 1W uses hourly bar data — use epoch timestamps for numeric axis
+            return portfolioHistory.map(s => ({
+                date: new Date(s.date).getTime() as string | number,
+                value: s.totalValue,
+            }));
+        }
+
         return portfolioHistory.map(s => ({
             date: new Date(s.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) as string | number,
             value: s.totalValue,
         }));
-    }, [portfolioHistory, historyPeriod, livePortfolioValue, portfolio]);
+    }, [portfolioHistory, historyPeriod, livePortfolioValue, portfolio, isIntraday, isWeekly]);
+
+    // Compute tick positions for 1W — one per trading day
+    const weeklyTicks = useMemo(() => {
+        if (!isWeekly || portfolioHistory.length === 0) return undefined;
+        const seen = new Set<string>();
+        const ticks: number[] = [];
+        for (const s of portfolioHistory) {
+            const d = new Date(s.date);
+            const dayKey = d.toLocaleDateString('en-US', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' });
+            if (!seen.has(dayKey)) {
+                seen.add(dayKey);
+                ticks.push(d.getTime());
+            }
+        }
+        return ticks;
+    }, [portfolioHistory, isWeekly]);
 
     const chartPositive = chartData.length >= 2
         ? chartData[chartData.length - 1].value >= chartData[0].value
@@ -286,7 +338,7 @@ export default function Dashboard() {
                             ))}
                         </div>
                     </div>
-                    <ResponsiveContainer width="100%" height={250}>
+                    <ResponsiveContainer width="100%" height={350}>
                         <AreaChart data={chartData} margin={{ top: 5, right: 10, bottom: 5, left: 10 }}>
                             <defs>
                                 <linearGradient id="portfolioGradient" x1="0" y1="0" x2="0" y2="1">
@@ -296,23 +348,24 @@ export default function Dashboard() {
                             </defs>
                             <XAxis
                                 dataKey="date"
-                                type={historyPeriod === '1D' ? 'number' : 'category'}
-                                domain={historyPeriod === '1D' ? [MARKET_OPEN, MARKET_CLOSE] : undefined}
-                                ticks={historyPeriod === '1D' ? MARKET_TICKS : undefined}
-                                tickFormatter={historyPeriod === '1D' ? formatMarketTime : undefined}
-                                allowDataOverflow={historyPeriod === '1D'}
+                                type={isIntraday || isWeekly ? 'number' : 'category'}
+                                domain={isIntraday ? [MARKET_OPEN, MARKET_CLOSE] : isWeekly ? ['dataMin', 'dataMax'] : undefined}
+                                ticks={isIntraday ? MARKET_TICKS : isWeekly ? weeklyTicks : undefined}
+                                tickFormatter={isIntraday ? formatMarketTime : isWeekly ? formatWeeklyTime : undefined}
+                                allowDataOverflow={isIntraday}
                                 tick={{ fill: 'var(--text-secondary)', fontSize: 11 }}
                                 axisLine={false}
                                 tickLine={false}
-                                interval={historyPeriod !== '1D' ? Math.max(0, Math.ceil(chartData.length / 5) - 1) : 0}
+                                interval={!isIntraday && !isWeekly ? Math.max(0, Math.ceil(chartData.length / 7) - 1) : 0}
                             />
                             <YAxis
                                 tick={{ fill: 'var(--text-secondary)', fontSize: 11 }}
                                 axisLine={false}
                                 tickLine={false}
-                                width={65}
-                                tickFormatter={(v: number) => `$${(v / 1000).toFixed(0)}k`}
+                                width={75}
+                                tickFormatter={formatYAxis}
                                 domain={['auto', 'auto']}
+                                tickCount={6}
                             />
                             <Tooltip
                                 contentStyle={{
@@ -322,8 +375,10 @@ export default function Dashboard() {
                                     fontSize: '0.85rem',
                                 }}
                                 formatter={(value: number) => [`$${value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, 'Value']}
-                                labelFormatter={historyPeriod === '1D'
+                                labelFormatter={isIntraday
                                     ? (label: number) => `${formatMarketTime(label)} ET`
+                                    : isWeekly
+                                    ? (label: number) => formatWeeklyTooltip(label)
                                     : undefined}
                             />
                             <Area
@@ -333,7 +388,7 @@ export default function Dashboard() {
                                 strokeWidth={2}
                                 fill="url(#portfolioGradient)"
                                 isAnimationActive={true}
-                                animationDuration={historyPeriod === '1D' ? 800 : 300}
+                                animationDuration={isIntraday ? 800 : 300}
                                 animationEasing="ease-in-out"
                             />
                         </AreaChart>

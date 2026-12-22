@@ -123,7 +123,9 @@ func (h *TradeHandler) GetPortfolioHistory(w http.ResponseWriter, r *http.Reques
 	var history []dto.PortfolioSnapshotDTO
 	var err error
 	if days == 1 {
-		history, err = h.snapshotSvc.GetIntradayHistory(r.Context(), getUsername(r))
+		history, err = h.snapshotSvc.GetBarBasedHistory(r.Context(), getUsername(r), dto.TimePeriods["1D"])
+	} else if days == 7 {
+		history, err = h.snapshotSvc.GetBarBasedHistory(r.Context(), getUsername(r), dto.TimePeriods["1W"])
 	} else {
 		history, err = h.snapshotSvc.GetHistory(r.Context(), getUsername(r), days)
 	}

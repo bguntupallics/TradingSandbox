@@ -95,9 +95,9 @@ func (s *SnapshotService) GetHistory(ctx context.Context, username string, days 
 	return result, nil
 }
 
-// GetIntradayHistory computes portfolio value at each 5-min interval today
-// using intraday bar data for each held symbol.
-func (s *SnapshotService) GetIntradayHistory(ctx context.Context, username string) ([]dto.PortfolioSnapshotDTO, error) {
+// GetBarBasedHistory computes portfolio value at each bar interval using
+// market bar data for each held symbol. Works for any period (1D, 1W, etc.).
+func (s *SnapshotService) GetBarBasedHistory(ctx context.Context, username string, period dto.TimePeriod) ([]dto.PortfolioSnapshotDTO, error) {
 	user, err := s.userRepo.FindByUsername(ctx, username)
 	if err != nil || user == nil {
 		return nil, ErrNotFound
@@ -109,21 +109,23 @@ func (s *SnapshotService) GetIntradayHistory(ctx context.Context, username strin
 	}
 
 	cashBalance := user.CashBalance
+	now := time.Now().In(nyLoc)
 
 	// If no holdings, return a flat line at cash balance
 	if len(holdings) == 0 {
-		now := time.Now().In(nyLoc)
-		open := time.Date(now.Year(), now.Month(), now.Day(), 9, 30, 0, 0, nyLoc)
+		var start time.Time
+		if period.DaysBack == 1 {
+			start = time.Date(now.Year(), now.Month(), now.Day(), 9, 30, 0, 0, nyLoc)
+		} else {
+			start = now.AddDate(0, 0, -period.DaysBack)
+		}
 		return []dto.PortfolioSnapshotDTO{
-			{Date: open.Format(time.RFC3339), TotalValue: cashBalance, CashBalance: cashBalance, HoldingsValue: decimal.Zero},
+			{Date: start.Format(time.RFC3339), TotalValue: cashBalance, CashBalance: cashBalance, HoldingsValue: decimal.Zero},
 			{Date: now.Format(time.RFC3339), TotalValue: cashBalance, CashBalance: cashBalance, HoldingsValue: decimal.Zero},
 		}, nil
 	}
 
-	period := dto.TimePeriods["1D"]
-
-	// Fetch 1D 5-min bars for each held symbol
-	// symbolBars: symbol → (timestamp → closingPrice)
+	// Fetch bars for each held symbol
 	symbolBars := make(map[string]map[string]decimal.Decimal)
 	allTimestamps := make(map[string]bool)
 
@@ -141,8 +143,7 @@ func (s *SnapshotService) GetIntradayHistory(ctx context.Context, username strin
 	}
 
 	if len(allTimestamps) == 0 {
-		// No bar data (market hasn't opened yet today)
-		trade, _ := s.priceSvc.GetLatestTrade(ctx, holdings[0].Symbol)
+		// No bar data available
 		holdingsValue := decimal.Zero
 		for _, h := range holdings {
 			t, err := s.priceSvc.GetLatestTrade(ctx, h.Symbol)
@@ -153,8 +154,6 @@ func (s *SnapshotService) GetIntradayHistory(ctx context.Context, username strin
 			holdingsValue = holdingsValue.Add(h.Quantity.Mul(decimal.NewFromFloat(t.Price)))
 		}
 		totalValue := cashBalance.Add(holdingsValue)
-		now := time.Now().In(nyLoc)
-		_ = trade // suppress unused
 		return []dto.PortfolioSnapshotDTO{
 			{Date: now.Format(time.RFC3339), TotalValue: totalValue, CashBalance: cashBalance, HoldingsValue: holdingsValue},
 		}, nil
