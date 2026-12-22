@@ -35,6 +35,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         refreshAuth();
     }, [refreshAuth]);
 
+    // Auto-logout on 401 from any API call
+    useEffect(() => {
+        const handleUnauthorized = () => {
+            setUser(null);
+        };
+        window.addEventListener('auth:unauthorized', handleUnauthorized);
+        return () => window.removeEventListener('auth:unauthorized', handleUnauthorized);
+    }, []);
+
     return (
         <AuthContext.Provider value={{ user, loading, refreshAuth, logout }}>
             {children}

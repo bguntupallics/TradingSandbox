@@ -18,6 +18,7 @@ export async function fetchApi<T = never>(
     });
 
     if (res.status === 401) {
+        window.dispatchEvent(new Event('auth:unauthorized'));
         throw new Error('Unauthorized');
     }
 
