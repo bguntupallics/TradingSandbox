@@ -70,12 +70,36 @@ jobs:
             # Clean up old Docker images to save disk space
             docker image prune -f
 
-            # Ensure health watchdog cron is installed
+            # Ensure state directory exists for canary tracking
+            sudo mkdir -p /var/lib/tradingsandbox
+
+            # Ensure health watchdog cron is installed (silent auto-healer, no alerts)
             if [ -f infrastructure/health-check.sh ]; then
               chmod +x infrastructure/health-check.sh
               sudo mkdir -p /etc/cron.d
               echo '*/2 * * * * root /opt/tradingsandbox/infrastructure/health-check.sh' | sudo tee /etc/cron.d/tradingsandbox-watchdog > /dev/null
               sudo chmod 644 /etc/cron.d/tradingsandbox-watchdog
+            fi
+
+            # Install canary monitor (logs UP/DOWN to CloudWatch Logs)
+            if [ -f infrastructure/canary.sh ]; then
+              chmod +x infrastructure/canary.sh
+              echo '0 * * * * root /opt/tradingsandbox/infrastructure/canary.sh' | sudo tee /etc/cron.d/tradingsandbox-canary > /dev/null
+              sudo chmod 644 /etc/cron.d/tradingsandbox-canary
+            fi
+
+            # Install daily DB backup cron (runs at 4:00 AM UTC)
+            if [ -f infrastructure/backup-db.sh ]; then
+              chmod +x infrastructure/backup-db.sh
+              echo '0 4 * * * root /opt/tradingsandbox/infrastructure/backup-db.sh' | sudo tee /etc/cron.d/tradingsandbox-backup > /dev/null
+              sudo chmod 644 /etc/cron.d/tradingsandbox-backup
+            fi
+
+            # Install weekly disk cleanup cron (runs Sunday at 3:00 AM UTC)
+            if [ -f infrastructure/disk-cleanup.sh ]; then
+              chmod +x infrastructure/disk-cleanup.sh
+              echo '0 3 * * 0 root /opt/tradingsandbox/infrastructure/disk-cleanup.sh' | sudo tee /etc/cron.d/tradingsandbox-cleanup > /dev/null
+              sudo chmod 644 /etc/cron.d/tradingsandbox-cleanup
             fi
 
             echo "Deploy complete. Container status:"

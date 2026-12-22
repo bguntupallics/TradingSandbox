@@ -2,7 +2,8 @@
 # Health watchdog for TradingSandbox Docker containers
 # Installed as a cron job: */2 * * * * /opt/tradingsandbox/infrastructure/health-check.sh
 #
-# Checks each container's health status and restarts unhealthy or stopped ones.
+# Silently checks each container's health status and restarts unhealthy or
+# stopped ones. Alerting is handled separately by canary.sh.
 # Logs actions to /var/log/tradingsandbox-watchdog.log
 
 LOG="/var/log/tradingsandbox-watchdog.log"

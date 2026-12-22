@@ -3,6 +3,8 @@ services:
     image: postgres:15-alpine
     container_name: postgres
     restart: unless-stopped
+    mem_limit: 512m
+    memswap_limit: 512m
     logging:
       driver: "json-file"
       options:
@@ -28,6 +30,8 @@ services:
       dockerfile: Dockerfile
     container_name: api
     restart: unless-stopped
+    mem_limit: 256m
+    memswap_limit: 256m
     logging:
       driver: "json-file"
       options:
@@ -78,6 +82,8 @@ services:
       dockerfile: Dockerfile
     container_name: data-acq
     restart: unless-stopped
+    mem_limit: 512m
+    memswap_limit: 512m
     logging:
       driver: "json-file"
       options:
@@ -111,6 +117,8 @@ services:
         VITE_API_BASE_URL: ${VITE_API_BASE_URL}
     container_name: frontend
     restart: unless-stopped
+    mem_limit: 128m
+    memswap_limit: 128m
     logging:
       driver: "json-file"
       options:
