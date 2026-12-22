@@ -223,11 +223,13 @@ export default function Dashboard() {
         const min = Math.min(...values);
         const max = Math.max(...values);
         const range = max - min;
-        // Use at least 0.1% of the midpoint as padding so small changes are visible
-        const minPadding = ((min + max) / 2) * 0.001;
+        const mid = (min + max) / 2;
+        // 1D: use 0.5% of midpoint as minimum padding to stretch small intraday moves
+        // Other periods: 0.1% is enough
+        const minPadding = mid * (isIntraday ? 0.005 : 0.001);
         const padding = Math.max(range * 0.05, minPadding);
         return [min - padding, max + padding];
-    }, [chartData]);
+    }, [chartData, isIntraday]);
 
     const yAxisFormatter = useMemo(() => {
         const [lo, hi] = yAxisDomain;
