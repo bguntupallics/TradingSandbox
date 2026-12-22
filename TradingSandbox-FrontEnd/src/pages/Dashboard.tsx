@@ -279,7 +279,6 @@ export default function Dashboard() {
     if (loading) {
         return (
             <div className="container dashboard">
-                <h1>Dashboard</h1>
                 <p className="loading-spinner">Loading...</p>
             </div>
         );
@@ -288,7 +287,6 @@ export default function Dashboard() {
     if (error) {
         return (
             <div className="container dashboard">
-                <h1>Dashboard</h1>
                 <p className="error">{error}</p>
             </div>
         );
@@ -307,8 +305,6 @@ export default function Dashboard() {
 
     return (
         <div className="container dashboard fade-in">
-            <h1>Dashboard</h1>
-
             {/* Portfolio Value Header */}
             <div className="panel portfolio-header">
                 <span className="text-secondary">Total Portfolio Value</span>
