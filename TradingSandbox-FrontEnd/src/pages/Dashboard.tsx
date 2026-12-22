@@ -145,17 +145,17 @@ export default function Dashboard() {
 
     const livePrices = useLivePrices(liveSymbols, initialPrices);
 
-    // Compute live portfolio value for real-time 1D chart updates
+    // Compute live portfolio value from WebSocket prices
     // Must be before early returns to satisfy Rules of Hooks
     const livePortfolioValue = useMemo(() => {
-        if (!portfolio || historyPeriod !== '1D') return null;
+        if (!portfolio) return null;
         let holdingsVal = 0;
         portfolio.holdings.forEach(h => {
             const price = livePrices[h.symbol] ?? h.currentPrice;
             holdingsVal += price * h.quantity;
         });
         return holdingsVal + portfolio.cashBalance;
-    }, [portfolio, livePrices, historyPeriod]);
+    }, [portfolio, livePrices]);
 
     // Portfolio chart data — always show chart, flat line if no history
     const chartData = useMemo(() => {
@@ -244,8 +244,10 @@ export default function Dashboard() {
 
     if (!portfolio) return null;
 
-    const totalGainLoss = portfolio.totalGainLoss;
-    const totalCostBasis = portfolio.holdingsValue - totalGainLoss;
+    const displayPortfolioValue = livePortfolioValue ?? portfolio.totalPortfolioValue;
+    const liveHoldingsValue = displayPortfolioValue - portfolio.cashBalance;
+    const totalCostBasis = portfolio.holdingsValue - portfolio.totalGainLoss;
+    const totalGainLoss = totalCostBasis !== 0 ? liveHoldingsValue - totalCostBasis : 0;
     const totalGainLossPercent = totalCostBasis !== 0
         ? (totalGainLoss / totalCostBasis) * 100
         : 0;
@@ -259,7 +261,7 @@ export default function Dashboard() {
             <div className="panel portfolio-header">
                 <span className="text-secondary">Total Portfolio Value</span>
                 <h2 className="portfolio-value">
-                    {formatCurrency(portfolio.totalPortfolioValue)}
+                    {formatCurrency(displayPortfolioValue)}
                 </h2>
                 {portfolio.holdings.length > 0 && (
                     <span className={`portfolio-gain ${isPositive ? 'positive' : 'negative'}`}>
