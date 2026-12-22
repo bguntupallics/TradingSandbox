@@ -145,6 +145,66 @@ export default function Dashboard() {
 
     const livePrices = useLivePrices(liveSymbols, initialPrices);
 
+    // Compute live portfolio value for real-time 1D chart updates
+    // Must be before early returns to satisfy Rules of Hooks
+    const livePortfolioValue = useMemo(() => {
+        if (!portfolio || historyPeriod !== '1D') return null;
+        let holdingsVal = 0;
+        portfolio.holdings.forEach(h => {
+            const price = livePrices[h.symbol] ?? h.currentPrice;
+            holdingsVal += price * h.quantity;
+        });
+        return holdingsVal + portfolio.cashBalance;
+    }, [portfolio, livePrices, historyPeriod]);
+
+    // Portfolio chart data — always show chart, flat line if no history
+    const chartData = useMemo(() => {
+        const isIntraday = historyPeriod === '1D';
+        const totalValue = portfolio?.totalPortfolioValue ?? 0;
+
+        if (portfolioHistory.length === 0) {
+            if (isIntraday) {
+                return [
+                    { date: MARKET_OPEN as string | number, value: totalValue },
+                    { date: MARKET_CLOSE as string | number, value: totalValue },
+                ];
+            }
+            return [
+                { date: 'Start' as string | number, value: totalValue },
+                { date: 'Now' as string | number, value: totalValue },
+            ];
+        }
+
+        if (isIntraday) {
+            const data: { date: string | number; value: number }[] = portfolioHistory.map(s => ({
+                date: toETMinutes(s.date),
+                value: s.totalValue,
+            }));
+
+            // Append/update a live point from WebSocket prices
+            if (livePortfolioValue !== null) {
+                const nowMinutes = toETMinutes(new Date().toISOString());
+                const lastPoint = data[data.length - 1];
+                if (lastPoint && lastPoint.date === nowMinutes) {
+                    lastPoint.value = livePortfolioValue;
+                } else {
+                    data.push({ date: nowMinutes, value: livePortfolioValue });
+                }
+            }
+
+            return data;
+        }
+
+        return portfolioHistory.map(s => ({
+            date: new Date(s.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) as string | number,
+            value: s.totalValue,
+        }));
+    }, [portfolioHistory, historyPeriod, livePortfolioValue, portfolio]);
+
+    const chartPositive = chartData.length >= 2
+        ? chartData[chartData.length - 1].value >= chartData[0].value
+        : true;
+
     const handleCancelOrder = async (orderId: number) => {
         try {
             await cancelPendingOrder(orderId);
@@ -190,64 +250,6 @@ export default function Dashboard() {
         ? (totalGainLoss / totalCostBasis) * 100
         : 0;
     const isPositive = totalGainLoss >= 0;
-
-    // Compute live portfolio value for real-time 1D chart updates
-    const livePortfolioValue = useMemo(() => {
-        if (!portfolio || historyPeriod !== '1D') return null;
-        let holdingsVal = 0;
-        portfolio.holdings.forEach(h => {
-            const price = livePrices[h.symbol] ?? h.currentPrice;
-            holdingsVal += price * h.quantity;
-        });
-        return holdingsVal + portfolio.cashBalance;
-    }, [portfolio, livePrices, historyPeriod]);
-
-    // Portfolio chart data — always show chart, flat line if no history
-    const chartData = useMemo(() => {
-        const isIntraday = historyPeriod === '1D';
-
-        if (portfolioHistory.length === 0) {
-            if (isIntraday) {
-                return [
-                    { date: MARKET_OPEN as string | number, value: portfolio.totalPortfolioValue },
-                    { date: MARKET_CLOSE as string | number, value: portfolio.totalPortfolioValue },
-                ];
-            }
-            return [
-                { date: 'Start' as string | number, value: portfolio.totalPortfolioValue },
-                { date: 'Now' as string | number, value: portfolio.totalPortfolioValue },
-            ];
-        }
-
-        if (isIntraday) {
-            const data: { date: string | number; value: number }[] = portfolioHistory.map(s => ({
-                date: toETMinutes(s.date),
-                value: s.totalValue,
-            }));
-
-            // Append/update a live point from WebSocket prices
-            if (livePortfolioValue !== null) {
-                const nowMinutes = toETMinutes(new Date().toISOString());
-                const lastPoint = data[data.length - 1];
-                if (lastPoint && lastPoint.date === nowMinutes) {
-                    lastPoint.value = livePortfolioValue;
-                } else {
-                    data.push({ date: nowMinutes, value: livePortfolioValue });
-                }
-            }
-
-            return data;
-        }
-
-        return portfolioHistory.map(s => ({
-            date: new Date(s.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) as string | number,
-            value: s.totalValue,
-        }));
-    }, [portfolioHistory, historyPeriod, livePortfolioValue, portfolio]);
-
-    const chartPositive = chartData.length >= 2
-        ? chartData[chartData.length - 1].value >= chartData[0].value
-        : true;
 
     return (
         <div className="container dashboard fade-in">
