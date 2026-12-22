@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"log/slog"
+	"sort"
 	"time"
 
 	"github.com/shopspring/decimal"
@@ -91,6 +92,108 @@ func (s *SnapshotService) GetHistory(ctx context.Context, username string, days 
 			HoldingsValue: snap.HoldingsValue,
 		}
 	}
+	return result, nil
+}
+
+// GetIntradayHistory computes portfolio value at each 5-min interval today
+// using intraday bar data for each held symbol.
+func (s *SnapshotService) GetIntradayHistory(ctx context.Context, username string) ([]dto.PortfolioSnapshotDTO, error) {
+	user, err := s.userRepo.FindByUsername(ctx, username)
+	if err != nil || user == nil {
+		return nil, ErrNotFound
+	}
+
+	holdings, err := s.holdingRepo.FindByUser(ctx, user.ID)
+	if err != nil {
+		return nil, err
+	}
+
+	cashBalance := user.CashBalance
+
+	// If no holdings, return a flat line at cash balance
+	if len(holdings) == 0 {
+		now := time.Now().In(nyLoc)
+		open := time.Date(now.Year(), now.Month(), now.Day(), 9, 30, 0, 0, nyLoc)
+		return []dto.PortfolioSnapshotDTO{
+			{Date: open.Format(time.RFC3339), TotalValue: cashBalance, CashBalance: cashBalance, HoldingsValue: decimal.Zero},
+			{Date: now.Format(time.RFC3339), TotalValue: cashBalance, CashBalance: cashBalance, HoldingsValue: decimal.Zero},
+		}, nil
+	}
+
+	period := dto.TimePeriods["1D"]
+
+	// Fetch 1D 5-min bars for each held symbol
+	// symbolBars: symbol → (timestamp → closingPrice)
+	symbolBars := make(map[string]map[string]decimal.Decimal)
+	allTimestamps := make(map[string]bool)
+
+	for _, h := range holdings {
+		bars, err := s.priceSvc.FindByPeriod(ctx, h.Symbol, period)
+		if err != nil || len(bars) == 0 {
+			continue
+		}
+		priceMap := make(map[string]decimal.Decimal, len(bars))
+		for _, bar := range bars {
+			priceMap[bar.Timestamp] = bar.ClosingPrice
+			allTimestamps[bar.Timestamp] = true
+		}
+		symbolBars[h.Symbol] = priceMap
+	}
+
+	if len(allTimestamps) == 0 {
+		// No bar data (market hasn't opened yet today)
+		trade, _ := s.priceSvc.GetLatestTrade(ctx, holdings[0].Symbol)
+		holdingsValue := decimal.Zero
+		for _, h := range holdings {
+			t, err := s.priceSvc.GetLatestTrade(ctx, h.Symbol)
+			if err != nil || t == nil {
+				holdingsValue = holdingsValue.Add(h.Quantity.Mul(h.AverageCost))
+				continue
+			}
+			holdingsValue = holdingsValue.Add(h.Quantity.Mul(decimal.NewFromFloat(t.Price)))
+		}
+		totalValue := cashBalance.Add(holdingsValue)
+		now := time.Now().In(nyLoc)
+		_ = trade // suppress unused
+		return []dto.PortfolioSnapshotDTO{
+			{Date: now.Format(time.RFC3339), TotalValue: totalValue, CashBalance: cashBalance, HoldingsValue: holdingsValue},
+		}, nil
+	}
+
+	// Sort all timestamps chronologically
+	timestamps := make([]string, 0, len(allTimestamps))
+	for ts := range allTimestamps {
+		timestamps = append(timestamps, ts)
+	}
+	sort.Strings(timestamps)
+
+	// Build portfolio value at each timestamp using carry-forward prices
+	result := make([]dto.PortfolioSnapshotDTO, 0, len(timestamps))
+	lastPrice := make(map[string]decimal.Decimal)
+
+	for _, ts := range timestamps {
+		holdingsValue := decimal.Zero
+		for _, h := range holdings {
+			if priceMap := symbolBars[h.Symbol]; priceMap != nil {
+				if p, ok := priceMap[ts]; ok {
+					lastPrice[h.Symbol] = p
+				}
+			}
+			if p, ok := lastPrice[h.Symbol]; ok {
+				holdingsValue = holdingsValue.Add(h.Quantity.Mul(p))
+			} else {
+				holdingsValue = holdingsValue.Add(h.Quantity.Mul(h.AverageCost))
+			}
+		}
+		totalValue := cashBalance.Add(holdingsValue)
+		result = append(result, dto.PortfolioSnapshotDTO{
+			Date:          ts,
+			TotalValue:    totalValue,
+			CashBalance:   cashBalance,
+			HoldingsValue: holdingsValue,
+		})
+	}
+
 	return result, nil
 }
 

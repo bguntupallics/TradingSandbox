@@ -28,9 +28,10 @@ import {
     Tooltip,
     ResponsiveContainer,
 } from 'recharts';
-type HistoryPeriod = '1W' | '1M' | '3M' | '6M' | '1Y' | '5Y' | 'ALL';
+type HistoryPeriod = '1D' | '1W' | '1M' | '3M' | '6M' | '1Y' | '5Y' | 'ALL';
 
 const HISTORY_DAYS: Record<HistoryPeriod, number> = {
+    '1D': 1,
     '1W': 7,
     '1M': 30,
     '3M': 90,
@@ -163,16 +164,48 @@ export default function Dashboard() {
         : 0;
     const isPositive = totalGainLoss >= 0;
 
+    // Compute live portfolio value for real-time 1D chart updates
+    const livePortfolioValue = useMemo(() => {
+        if (!portfolio || historyPeriod !== '1D') return null;
+        let holdingsVal = 0;
+        portfolio.holdings.forEach(h => {
+            const price = livePrices[h.symbol] ?? h.currentPrice;
+            holdingsVal += price * h.quantity;
+        });
+        return holdingsVal + portfolio.cashBalance;
+    }, [portfolio, livePrices, historyPeriod]);
+
     // Portfolio chart data — always show chart, flat line if no history
-    const chartData = portfolioHistory.length > 0
-        ? portfolioHistory.map(s => ({
-            date: new Date(s.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
+    const chartData = useMemo(() => {
+        if (portfolioHistory.length === 0) {
+            return [
+                { date: 'Start', value: portfolio.totalPortfolioValue },
+                { date: 'Now', value: portfolio.totalPortfolioValue },
+            ];
+        }
+
+        const isIntraday = historyPeriod === '1D';
+        const data = portfolioHistory.map(s => ({
+            date: isIntraday
+                ? new Date(s.date).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
+                : new Date(s.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
             value: s.totalValue,
-        }))
-        : [
-            { date: 'Start', value: portfolio.totalPortfolioValue },
-            { date: 'Now', value: portfolio.totalPortfolioValue },
-        ];
+        }));
+
+        // For 1D, append/update a live point from WebSocket prices
+        if (isIntraday && livePortfolioValue !== null) {
+            const liveLabel = new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+            const lastPoint = data[data.length - 1];
+            if (lastPoint && lastPoint.date === liveLabel) {
+                lastPoint.value = livePortfolioValue;
+            } else {
+                data.push({ date: liveLabel, value: livePortfolioValue });
+            }
+        }
+
+        return data;
+    }, [portfolioHistory, historyPeriod, livePortfolioValue, portfolio]);
+
     const chartPositive = chartData.length >= 2
         ? chartData[chartData.length - 1].value >= chartData[0].value
         : true;
@@ -199,7 +232,7 @@ export default function Dashboard() {
                     <div className="chart-header">
                         <h3 style={{ margin: 0 }}>Portfolio History</h3>
                         <div className="time-period-selector" style={{ margin: 0 }}>
-                            {(['1W', '1M', '3M', '6M', '1Y', '5Y', 'ALL'] as HistoryPeriod[]).map(p => (
+                            {(['1D', '1W', '1M', '3M', '6M', '1Y', '5Y', 'ALL'] as HistoryPeriod[]).map(p => (
                                 <button
                                     key={p}
                                     className={`period-btn ${historyPeriod === p ? 'active' : ''}`}
