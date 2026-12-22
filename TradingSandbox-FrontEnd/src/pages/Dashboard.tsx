@@ -82,7 +82,7 @@ export default function Dashboard() {
     const [pendingOrders, setPendingOrders] = useState<PendingOrder[]>([]);
     const [watchlist, setWatchlist] = useState<WatchlistItem[]>([]);
     const [portfolioHistory, setPortfolioHistory] = useState<PortfolioSnapshot[]>([]);
-    const [historyPeriod, setHistoryPeriod] = useState<HistoryPeriod>('1M');
+    const [historyPeriod, setHistoryPeriod] = useState<HistoryPeriod>('1D');
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const navigate = useNavigate();

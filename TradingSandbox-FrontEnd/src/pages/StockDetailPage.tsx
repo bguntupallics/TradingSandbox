@@ -34,7 +34,7 @@ export default function StockDetailPage() {
 
     const [companyInfo, setCompanyInfo] = useState<CompanyInfo | null>(null);
     const [priceData, setPriceData] = useState<PriceData[]>([]);
-    const [selectedPeriod, setSelectedPeriod] = useState<TimePeriod>('1W');
+    const [selectedPeriod, setSelectedPeriod] = useState<TimePeriod>('1D');
     const [latestPrice, setLatestPrice] = useState<number | null>(null);
     const [priceChange, setPriceChange] = useState<number>(0);
     const [loading, setLoading] = useState(true);
