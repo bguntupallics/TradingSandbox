@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import {
     fetchPortfolio,
     fetchTradeHistory,
@@ -124,13 +124,15 @@ export default function Dashboard() {
     const [trades, setTrades] = useState<TradeHistoryItem[]>([]);
     const [pendingOrders, setPendingOrders] = useState<PendingOrder[]>([]);
     const [watchlist, setWatchlist] = useState<WatchlistItem[]>([]);
-    const [portfolioHistory, setPortfolioHistory] = useState<PortfolioSnapshot[]>([]);
     const [historyPeriod, setHistoryPeriod] = useState<HistoryPeriod>('1D');
     const [loading, setLoading] = useState(true);
-    const [historyLoading, setHistoryLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const navigate = useNavigate();
     const { showToast } = useToast();
+
+    // Cache all period data so switching is instant
+    const historyCache = useRef<Partial<Record<HistoryPeriod, PortfolioSnapshot[]>>>({});
+    const [portfolioHistory, setPortfolioHistory] = useState<PortfolioSnapshot[]>([]);
 
     useEffect(() => {
         Promise.all([
@@ -138,13 +140,14 @@ export default function Dashboard() {
             fetchTradeHistory(),
             fetchPendingOrders(),
             fetchWatchlist(),
-            fetchPortfolioHistory(HISTORY_DAYS[historyPeriod]),
+            fetchPortfolioHistory(HISTORY_DAYS['1D']),
         ])
             .then(([portfolioData, tradeData, orders, watchlistData, history]) => {
                 setPortfolio(portfolioData);
                 setTrades(tradeData);
                 setPendingOrders(orders);
                 setWatchlist(watchlistData);
+                historyCache.current['1D'] = history;
                 setPortfolioHistory(history);
                 setError(null);
             })
@@ -152,16 +155,30 @@ export default function Dashboard() {
                 setError(getErrorMessage(err));
             })
             .finally(() => setLoading(false));
+
+        // Prefetch all other periods in the background
+        const otherPeriods: HistoryPeriod[] = ['1W', '1M', '3M', '6M', '1Y', '5Y', 'ALL'];
+        otherPeriods.forEach(p => {
+            fetchPortfolioHistory(HISTORY_DAYS[p])
+                .then(data => { historyCache.current[p] = data; })
+                .catch(() => {});
+        });
     }, []);
 
-    // Refetch history when period changes
+    // Switch to cached data instantly when period changes
     useEffect(() => {
         if (loading) return;
-        setHistoryLoading(true);
-        fetchPortfolioHistory(HISTORY_DAYS[historyPeriod])
-            .then(setPortfolioHistory)
-            .catch(() => {})
-            .finally(() => setHistoryLoading(false));
+        const cached = historyCache.current[historyPeriod];
+        if (cached) {
+            setPortfolioHistory(cached);
+        } else {
+            fetchPortfolioHistory(HISTORY_DAYS[historyPeriod])
+                .then(data => {
+                    historyCache.current[historyPeriod] = data;
+                    setPortfolioHistory(data);
+                })
+                .catch(() => {});
+        }
     }, [historyPeriod]);
 
     // Live price subscriptions for holdings + watchlist
@@ -367,7 +384,6 @@ export default function Dashboard() {
                             ))}
                         </div>
                     </div>
-                    <div style={{ opacity: historyLoading ? 0.3 : 1, transition: 'opacity 0.15s ease', pointerEvents: historyLoading ? 'none' : 'auto' }}>
                     <ResponsiveContainer width="100%" height={350}>
                         <AreaChart data={chartData} margin={{ top: 5, right: 10, bottom: 10, left: 5 }}>
                             <defs>
@@ -423,7 +439,6 @@ export default function Dashboard() {
                             />
                         </AreaChart>
                     </ResponsiveContainer>
-                    </div>
                 </div>
 
             {/* Buying Power */}
