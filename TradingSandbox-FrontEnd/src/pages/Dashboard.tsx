@@ -288,11 +288,16 @@ export default function Dashboard() {
                 interval: 0 as number,
             };
         }
-        return {
-            type: 'category' as const,
-            ticks: pickCategoryTicks(chartData) as (number | string)[],
-            interval: 0 as number,
-        };
+        {
+            // Skip the first tick to avoid overlapping with y-axis labels
+            const ticks = pickCategoryTicks(chartData);
+            if (ticks.length > 2) ticks.shift();
+            return {
+                type: 'category' as const,
+                ticks: ticks as (number | string)[],
+                interval: 0 as number,
+            };
+        }
     }, [isIntraday, chartData, weeklyTickConfig]);
 
     const dashboardYAxisConfig = useMemo(() => {
