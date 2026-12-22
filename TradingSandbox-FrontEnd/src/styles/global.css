@@ -358,7 +358,13 @@ button:disabled {
 /*--------------------------------------------------------------
 5.1 Theme Toggle
 --------------------------------------------------------------*/
+.theme-dropdown {
+    position: relative;
+}
 .theme-toggle-btn {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
     background: none;
     border: 1px solid var(--input-border);
     color: var(--text-secondary);
@@ -372,6 +378,39 @@ button:disabled {
     border-color: var(--text-primary);
     color: var(--text-primary);
     background-color: var(--bg-panel-hover);
+}
+.theme-dropdown-menu {
+    position: absolute;
+    top: calc(100% + 0.375rem);
+    right: 0;
+    background-color: var(--bg-panel);
+    border: 1px solid var(--input-border);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-md);
+    padding: 0.25rem;
+    min-width: 120px;
+    z-index: 200;
+}
+.theme-dropdown-item {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    width: 100%;
+    padding: 0.4rem 0.625rem;
+    background: none;
+    border: none;
+    border-radius: var(--radius-sm);
+    color: var(--text-secondary);
+    font-size: 0.8rem;
+    cursor: pointer;
+    transition: all var(--transition);
+}
+.theme-dropdown-item:hover {
+    background-color: var(--bg-panel-hover);
+    color: var(--text-primary);
+}
+.theme-dropdown-item.active {
+    color: var(--accent-green);
 }
 
 /*--------------------------------------------------------------
