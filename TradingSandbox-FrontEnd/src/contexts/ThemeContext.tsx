@@ -36,7 +36,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     useEffect(() => {
         const resolved = resolve(theme)
         setResolvedTheme(resolved)
-        document.documentElement.classList.toggle('dark', resolved === 'dark')
+        document.documentElement.classList.toggle('dark', resolved === 'light')
         localStorage.setItem('theme', theme)
     }, [theme])
 
@@ -48,7 +48,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
         const handler = () => {
             const resolved = getSystemTheme()
             setResolvedTheme(resolved)
-            document.documentElement.classList.toggle('dark', resolved === 'dark')
+            document.documentElement.classList.toggle('dark', resolved === 'light')
         }
         mq.addEventListener('change', handler)
         return () => mq.removeEventListener('change', handler)
