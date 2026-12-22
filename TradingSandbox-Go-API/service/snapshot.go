@@ -87,16 +87,14 @@ func (s *SnapshotService) GetHistory(ctx context.Context, username string, days 
 	// Find when the user first traded to know where the $100k flat line ends.
 	firstTrade, _ := s.tradeRepo.FindFirstTradeTime(ctx, user.ID)
 
-	// If the user has never traded, return a flat line at $100k.
+	// If the user has never traded, return a flat line at $100k with
+	// evenly-spaced date labels so the x-axis reflects the time window.
 	if firstTrade == nil {
 		start := windowStart
 		if days <= 0 {
-			start = now.AddDate(0, 0, -1)
+			start = now.AddDate(0, 0, -30)
 		}
-		return []dto.PortfolioSnapshotDTO{
-			{Date: start.Format("2006-01-02"), TotalValue: initialBalance, CashBalance: initialBalance, HoldingsValue: decimal.Zero},
-			{Date: now.Format("2006-01-02"), TotalValue: initialBalance, CashBalance: initialBalance, HoldingsValue: decimal.Zero},
-		}, nil
+		return fillFlatLine(start, now, initialBalance), nil
 	}
 
 	var snaps []model.PortfolioSnapshot
@@ -109,25 +107,18 @@ func (s *SnapshotService) GetHistory(ctx context.Context, username string, days 
 		return nil, err
 	}
 
-	result := make([]dto.PortfolioSnapshotDTO, 0, len(snaps)+2)
+	result := make([]dto.PortfolioSnapshotDTO, 0, len(snaps)+10)
 
 	// Backfill a $100k flat line from the window start up to the day before
-	// the first real data point (first trade or first snapshot).
+	// the first real data point, with evenly-spaced labels.
 	firstDataDate := *firstTrade
 	if len(snaps) > 0 && snaps[0].SnapshotDate.Before(firstDataDate) {
 		firstDataDate = snaps[0].SnapshotDate
 	}
 
 	if days > 0 && firstDataDate.After(windowStart.AddDate(0, 0, 1)) {
-		result = append(result, dto.PortfolioSnapshotDTO{
-			Date: windowStart.Format("2006-01-02"), TotalValue: initialBalance, CashBalance: initialBalance, HoldingsValue: decimal.Zero,
-		})
 		dayBefore := firstDataDate.AddDate(0, 0, -1)
-		if dayBefore.After(windowStart) {
-			result = append(result, dto.PortfolioSnapshotDTO{
-				Date: dayBefore.Format("2006-01-02"), TotalValue: initialBalance, CashBalance: initialBalance, HoldingsValue: decimal.Zero,
-			})
-		}
+		result = append(result, fillFlatLine(windowStart, dayBefore, initialBalance)...)
 	}
 
 	for _, snap := range snaps {
@@ -161,6 +152,37 @@ func (s *SnapshotService) GetHistory(ctx context.Context, username string, days 
 	}
 
 	return result, nil
+}
+
+// fillFlatLine generates evenly-spaced data points at the given value
+// between start and end so the chart x-axis shows the correct time scale.
+func fillFlatLine(start, end time.Time, value decimal.Decimal) []dto.PortfolioSnapshotDTO {
+	totalDays := int(end.Sub(start).Hours()/24) + 1
+	if totalDays < 1 {
+		totalDays = 1
+	}
+
+	// Pick a step size that produces roughly 6-8 labels.
+	step := totalDays / 7
+	if step < 1 {
+		step = 1
+	}
+
+	var points []dto.PortfolioSnapshotDTO
+	for i := 0; i < totalDays; i += step {
+		d := start.AddDate(0, 0, i)
+		points = append(points, dto.PortfolioSnapshotDTO{
+			Date: d.Format("2006-01-02"), TotalValue: value, CashBalance: value, HoldingsValue: decimal.Zero,
+		})
+	}
+	// Always include the end date.
+	last := end.Format("2006-01-02")
+	if len(points) == 0 || points[len(points)-1].Date != last {
+		points = append(points, dto.PortfolioSnapshotDTO{
+			Date: last, TotalValue: value, CashBalance: value, HoldingsValue: decimal.Zero,
+		})
+	}
+	return points
 }
 
 // GetBarBasedHistory computes portfolio value at each bar interval using
