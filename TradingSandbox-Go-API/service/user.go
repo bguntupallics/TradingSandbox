@@ -123,6 +123,10 @@ func (s *UserService) RegisterNewUser(ctx context.Context, req dto.RegisterReque
 		return fmt.Errorf("creating user: %w", err)
 	}
 
+	// Seed $100k snapshots for every day going back 5 years so the
+	// portfolio chart shows a clean flat line for all time periods.
+	s.seedFlatHistory(ctx, user.ID)
+
 	// Create verification token
 	token := generateToken()
 	evToken := &model.EmailVerificationToken{
@@ -426,6 +430,9 @@ func (s *UserService) ResetAccount(ctx context.Context, username string) error {
 		return fmt.Errorf("resetting balance: %w", err)
 	}
 
+	// Seed $100k snapshots so the portfolio chart shows a clean flat line.
+	s.seedFlatHistory(ctx, user.ID)
+
 	// Notification
 	notif := &model.Notification{
 		UserID:    user.ID,
@@ -438,6 +445,17 @@ func (s *UserService) ResetAccount(ctx context.Context, username string) error {
 	_ = s.notifRepo.Create(ctx, notif)
 
 	return nil
+}
+
+// seedFlatHistory inserts a $100k snapshot for every day going back 5 years.
+// Uses a single SQL query via generate_series for efficiency.
+func (s *UserService) seedFlatHistory(ctx context.Context, userID int64) {
+	now := time.Now()
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	start := today.AddDate(-5, 0, 0)
+	if err := s.snapshotRepo.BulkInsertFlat(ctx, userID, start, today, initialBalance, initialBalance, decimal.Zero); err != nil {
+		slog.Warn("failed to seed portfolio history", "userID", userID, "err", err)
+	}
 }
 
 func (s *UserService) ensureUniqueUsername(ctx context.Context, base string) string {

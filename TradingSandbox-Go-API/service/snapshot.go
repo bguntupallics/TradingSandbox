@@ -121,32 +121,62 @@ func (s *SnapshotService) GetHistory(ctx context.Context, username string, days 
 		result = append(result, fillFlatLine(windowStart, dayBefore, initialBalance)...)
 	}
 
+	// Build a map of snapshot dates for quick lookup
+	snapMap := make(map[string]dto.PortfolioSnapshotDTO, len(snaps))
 	for _, snap := range snaps {
-		result = append(result, dto.PortfolioSnapshotDTO{
-			Date:          snap.SnapshotDate.Format("2006-01-02"),
+		key := snap.SnapshotDate.Format("2006-01-02")
+		snapMap[key] = dto.PortfolioSnapshotDTO{
+			Date:          key,
 			TotalValue:    snap.TotalValue,
 			CashBalance:   snap.CashBalance,
 			HoldingsValue: snap.HoldingsValue,
-		})
+		}
 	}
 
-	// If there are no snapshots yet (cron hasn't run) but the user has traded,
-	// add a point for today using current portfolio state.
-	if len(snaps) == 0 {
-		holdings, herr := s.holdingRepo.FindByUser(ctx, user.ID)
-		if herr == nil {
-			holdingsValue := decimal.Zero
-			for _, h := range holdings {
-				t, perr := s.priceSvc.GetLatestTrade(ctx, h.Symbol)
-				if perr != nil || t == nil {
-					holdingsValue = holdingsValue.Add(h.Quantity.Mul(h.AverageCost))
-					continue
-				}
-				holdingsValue = holdingsValue.Add(h.Quantity.Mul(decimal.NewFromFloat(t.Price)))
+	// Compute today's portfolio value for carry-forward to today
+	todayDTO := dto.PortfolioSnapshotDTO{
+		Date:        now.Format("2006-01-02"),
+		CashBalance: user.CashBalance,
+	}
+	holdings, herr := s.holdingRepo.FindByUser(ctx, user.ID)
+	if herr == nil {
+		holdingsValue := decimal.Zero
+		for _, h := range holdings {
+			t, perr := s.priceSvc.GetLatestTrade(ctx, h.Symbol)
+			if perr != nil || t == nil {
+				holdingsValue = holdingsValue.Add(h.Quantity.Mul(h.AverageCost))
+				continue
 			}
-			totalValue := user.CashBalance.Add(holdingsValue)
+			holdingsValue = holdingsValue.Add(h.Quantity.Mul(decimal.NewFromFloat(t.Price)))
+		}
+		todayDTO.TotalValue = user.CashBalance.Add(holdingsValue)
+		todayDTO.HoldingsValue = holdingsValue
+	}
+
+	// Fill every day from the first data point to today,
+	// carrying forward the last known snapshot value for missing days.
+	var startDate time.Time
+	if len(snaps) > 0 {
+		startDate = snaps[0].SnapshotDate
+	} else {
+		startDate = now
+	}
+
+	last := dto.PortfolioSnapshotDTO{
+		TotalValue: initialBalance, CashBalance: initialBalance, HoldingsValue: decimal.Zero,
+	}
+	today := now.Format("2006-01-02")
+	for d := startDate; !d.After(now); d = d.AddDate(0, 0, 1) {
+		key := d.Format("2006-01-02")
+		if s, ok := snapMap[key]; ok {
+			last = s
+		}
+		if key == today {
+			// Use live-computed value for today
+			result = append(result, todayDTO)
+		} else {
 			result = append(result, dto.PortfolioSnapshotDTO{
-				Date: now.Format("2006-01-02"), TotalValue: totalValue, CashBalance: user.CashBalance, HoldingsValue: holdingsValue,
+				Date: key, TotalValue: last.TotalValue, CashBalance: last.CashBalance, HoldingsValue: last.HoldingsValue,
 			})
 		}
 	}
@@ -154,32 +184,18 @@ func (s *SnapshotService) GetHistory(ctx context.Context, username string, days 
 	return result, nil
 }
 
-// fillFlatLine generates evenly-spaced data points at the given value
-// between start and end so the chart x-axis shows the correct time scale.
+// fillFlatLine generates a data point for every day at the given value
+// between start and end so the chart has a smooth, continuous line.
 func fillFlatLine(start, end time.Time, value decimal.Decimal) []dto.PortfolioSnapshotDTO {
-	totalDays := int(end.Sub(start).Hours()/24) + 1
-	if totalDays < 1 {
-		totalDays = 1
-	}
-
-	// Pick a step size that produces roughly 6-8 labels.
-	step := totalDays / 7
-	if step < 1 {
-		step = 1
-	}
-
 	var points []dto.PortfolioSnapshotDTO
-	for i := 0; i < totalDays; i += step {
-		d := start.AddDate(0, 0, i)
+	for d := start; !d.After(end); d = d.AddDate(0, 0, 1) {
 		points = append(points, dto.PortfolioSnapshotDTO{
 			Date: d.Format("2006-01-02"), TotalValue: value, CashBalance: value, HoldingsValue: decimal.Zero,
 		})
 	}
-	// Always include the end date.
-	last := end.Format("2006-01-02")
-	if len(points) == 0 || points[len(points)-1].Date != last {
+	if len(points) == 0 {
 		points = append(points, dto.PortfolioSnapshotDTO{
-			Date: last, TotalValue: value, CashBalance: value, HoldingsValue: decimal.Zero,
+			Date: end.Format("2006-01-02"), TotalValue: value, CashBalance: value, HoldingsValue: decimal.Zero,
 		})
 	}
 	return points
@@ -205,16 +221,17 @@ func (s *SnapshotService) GetBarBasedHistory(ctx context.Context, username strin
 
 	// If no holdings, return a flat line at the initial balance
 	if len(holdings) == 0 {
-		var start time.Time
 		if period.DaysBack == 1 {
-			start = time.Date(now.Year(), now.Month(), now.Day(), 9, 30, 0, 0, nyLoc)
-		} else {
-			start = now.AddDate(0, 0, -period.DaysBack)
+			// Intraday: two endpoints at market open and now
+			start := time.Date(now.Year(), now.Month(), now.Day(), 9, 30, 0, 0, nyLoc)
+			return []dto.PortfolioSnapshotDTO{
+				{Date: start.Format(time.RFC3339), TotalValue: initialBalance, CashBalance: initialBalance, HoldingsValue: decimal.Zero},
+				{Date: now.Format(time.RFC3339), TotalValue: initialBalance, CashBalance: initialBalance, HoldingsValue: decimal.Zero},
+			}, nil
 		}
-		return []dto.PortfolioSnapshotDTO{
-			{Date: start.Format(time.RFC3339), TotalValue: initialBalance, CashBalance: initialBalance, HoldingsValue: decimal.Zero},
-			{Date: now.Format(time.RFC3339), TotalValue: initialBalance, CashBalance: initialBalance, HoldingsValue: decimal.Zero},
-		}, nil
+		// For multi-day periods, return a point per day
+		start := now.AddDate(0, 0, -period.DaysBack)
+		return fillFlatLine(start, now, initialBalance), nil
 	}
 
 	// Find when the user first traded.

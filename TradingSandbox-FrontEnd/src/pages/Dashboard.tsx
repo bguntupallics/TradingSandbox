@@ -20,14 +20,8 @@ import { useNavigate } from 'react-router-dom';
 import { Star, X } from 'lucide-react';
 import { useToast } from '../contexts/ToastContext';
 import { useLivePrices } from '../hooks/useLivePrice';
-import {
-    AreaChart,
-    Area,
-    XAxis,
-    YAxis,
-    Tooltip,
-    ResponsiveContainer,
-} from 'recharts';
+import UnifiedChart from '../components/UnifiedChart';
+import { toETMinutes, formatMarketTime, MARKET_OPEN, MARKET_CLOSE, pickCategoryTicks } from '../utils/chartUtils';
 type HistoryPeriod = '1D' | '1W' | '1M' | '3M' | '6M' | '1Y' | '5Y' | 'ALL';
 
 const HISTORY_DAYS: Record<HistoryPeriod, number> = {
@@ -49,75 +43,9 @@ const formatDate = (dateStr: string) => {
     return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 };
 
-// Convert a timestamp to minutes since midnight in ET
-const toETMinutes = (dateStr: string): number => {
-    const d = new Date(dateStr);
-    const etTime = d.toLocaleTimeString('en-US', {
-        timeZone: 'America/New_York',
-        hour12: false,
-        hour: '2-digit',
-        minute: '2-digit',
-    });
-    const [h, m] = etTime.split(':').map(Number);
-    return h * 60 + m;
-};
-
-// Format minutes since midnight as a time label
-const formatMarketTime = (minutes: number): string => {
-    const h = Math.floor(minutes / 60);
-    const m = minutes % 60;
-    const period = h >= 12 ? 'PM' : 'AM';
-    const h12 = h > 12 ? h - 12 : h === 0 ? 12 : h;
-    if (m === 0) return `${h12} ${period}`;
-    return `${h12}:${m.toString().padStart(2, '0')} ${period}`;
-};
-
-const MARKET_OPEN = 9 * 60 + 30;  // 9:30 AM ET = 570
-const MARKET_CLOSE = 16 * 60;      // 4:00 PM ET = 960
 const MARKET_TICKS = [570, 600, 630, 660, 690, 720, 750, 780, 810, 840, 870, 900, 930, 960];
 
-// Build a Y-axis formatter that adapts precision to the visible data range
-const buildYAxisFormatter = (data: { value: number }[]): ((v: number) => string) => {
-    if (data.length === 0) return (v) => `$${v.toFixed(0)}`;
-    const values = data.map(d => d.value);
-    const min = Math.min(...values);
-    const max = Math.max(...values);
-    const range = max - min;
 
-    return (v: number): string => {
-        if (v >= 1_000_000) {
-            const decimals = range < 10_000 ? 3 : range < 100_000 ? 2 : 1;
-            return `$${(v / 1_000_000).toFixed(decimals)}M`;
-        }
-        if (v >= 1_000) {
-            const decimals = range < 500 ? 2 : range < 5_000 ? 1 : 0;
-            return `$${(v / 1_000).toFixed(decimals)}k`;
-        }
-        return `$${v.toFixed(0)}`;
-    };
-};
-
-// Format timestamp string for 1W hourly chart tick labels
-const formatWeeklyTime = (timestamp: string, spansYears: boolean): string => {
-    const d = new Date(timestamp);
-    if (spansYears) {
-        return d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: '2-digit', timeZone: 'America/New_York' });
-    }
-    return d.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'America/New_York' });
-};
-
-// Format timestamp string for 1W tooltip
-const formatWeeklyTooltip = (timestamp: string): string => {
-    const d = new Date(timestamp);
-    return d.toLocaleString('en-US', {
-        weekday: 'short',
-        month: 'short',
-        day: 'numeric',
-        hour: 'numeric',
-        minute: '2-digit',
-        timeZone: 'America/New_York',
-    }) + ' ET';
-};
 
 export default function Dashboard() {
     const [portfolio, setPortfolio] = useState<PortfolioData | null>(null);
@@ -223,7 +151,6 @@ export default function Dashboard() {
     // Portfolio chart data — always show chart, flat line if no history
     const isIntraday = historyPeriod === '1D';
     const isWeekly = historyPeriod === '1W';
-
     // Check if the history data spans a year boundary (e.g. Dec → Jan).
     const spansYears = useMemo(() => {
         if (portfolioHistory.length < 2) return false;
@@ -232,80 +159,157 @@ export default function Dashboard() {
         return firstYear !== lastYear;
     }, [portfolioHistory]);
 
+    const dateOpts: Intl.DateTimeFormatOptions = spansYears
+        ? { month: 'short', day: 'numeric', year: '2-digit' }
+        : { month: 'short', day: 'numeric' };
+
     const chartData = useMemo(() => {
         const totalValue = portfolio?.totalPortfolioValue ?? 0;
 
         if (portfolioHistory.length === 0) {
             if (isIntraday) {
                 return [
-                    { date: MARKET_OPEN as string | number, value: totalValue },
-                    { date: MARKET_CLOSE as string | number, value: totalValue },
+                    { x: MARKET_OPEN as string | number, y: totalValue },
+                    { x: MARKET_CLOSE as string | number, y: totalValue },
                 ];
             }
             return [
-                { date: 'Start' as string | number, value: totalValue },
-                { date: 'Now' as string | number, value: totalValue },
+                { x: 'Start' as string | number, y: totalValue },
+                { x: 'Now' as string | number, y: totalValue },
             ];
         }
 
         if (isIntraday) {
-            const data: { date: string | number; value: number }[] = portfolioHistory.map(s => ({
-                date: toETMinutes(s.date),
-                value: s.totalValue,
+            const data: { x: string | number; y: number }[] = portfolioHistory.map(s => ({
+                x: toETMinutes(s.date),
+                y: s.totalValue,
             }));
 
             // Append/update a live point from WebSocket prices
             if (livePortfolioValue !== null) {
                 const nowMinutes = toETMinutes(new Date().toISOString());
                 const lastPoint = data[data.length - 1];
-                if (lastPoint && lastPoint.date === nowMinutes) {
-                    lastPoint.value = livePortfolioValue;
+                if (lastPoint && lastPoint.x === nowMinutes) {
+                    lastPoint.y = livePortfolioValue;
                 } else {
-                    data.push({ date: nowMinutes, value: livePortfolioValue });
+                    data.push({ x: nowMinutes, y: livePortfolioValue });
                 }
             }
 
             return data;
         }
 
+        // For 1W (hourly bars), use numeric index as x to avoid duplicate category labels
         if (isWeekly) {
-            // 1W uses hourly bar data — category axis (skips weekend gaps)
-            return portfolioHistory.map(s => ({
-                date: s.date as string | number,
-                value: s.totalValue,
+            return portfolioHistory.map((s, i) => ({
+                x: i as string | number,
+                y: s.totalValue,
             }));
         }
 
-        const dateOpts: Intl.DateTimeFormatOptions = spansYears
-            ? { month: 'short', day: 'numeric', year: '2-digit' }
-            : { month: 'short', day: 'numeric' };
         return portfolioHistory.map(s => ({
-            date: new Date(s.date).toLocaleDateString('en-US', dateOpts) as string | number,
-            value: s.totalValue,
+            x: new Date(s.date).toLocaleDateString('en-US', dateOpts) as string | number,
+            y: s.totalValue,
         }));
-    }, [portfolioHistory, historyPeriod, livePortfolioValue, portfolio, isIntraday, isWeekly, spansYears]);
-
-    // Compute tick positions for 1W — first timestamp of each trading day
-    const weeklyTicks = useMemo(() => {
-        if (!isWeekly || portfolioHistory.length === 0) return undefined;
-        const seen = new Set<string>();
-        const ticks: string[] = [];
-        for (const s of portfolioHistory) {
-            const d = new Date(s.date);
-            const dayKey = d.toLocaleDateString('en-US', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' });
-            if (!seen.has(dayKey)) {
-                seen.add(dayKey);
-                ticks.push(s.date);
-            }
-        }
-        return ticks;
-    }, [portfolioHistory, isWeekly]);
+    }, [portfolioHistory, historyPeriod, livePortfolioValue, portfolio, isIntraday, isWeekly, spansYears, dateOpts]);
 
     const chartPositive = chartData.length >= 2
-        ? chartData[chartData.length - 1].value >= chartData[0].value
+        ? chartData[chartData.length - 1].y >= chartData[0].y
         : true;
 
-    const yAxisFormatter = useMemo(() => buildYAxisFormatter(chartData), [chartData]);
+    const yAxisFormatter = useMemo(() => {
+        if (chartData.length === 0) return (v: number) => `$${v.toFixed(0)}`;
+        const values = chartData.map(d => d.y);
+        const min = Math.min(...values);
+        const max = Math.max(...values);
+        const range = max - min;
+
+        return (v: number): string => {
+            if (v >= 1_000_000) {
+                const decimals = range < 10_000 ? 3 : range < 100_000 ? 2 : 1;
+                return `$${(v / 1_000_000).toFixed(decimals)}M`;
+            }
+            if (v >= 1_000) {
+                const decimals = range < 500 ? 2 : range < 5_000 ? 1 : 0;
+                return `$${(v / 1_000).toFixed(decimals)}k`;
+            }
+            return `$${v.toFixed(0)}`;
+        };
+    }, [chartData]);
+
+    // For 1W, compute tick positions (first index of each trading day) and a formatter
+    const weeklyTickConfig = useMemo(() => {
+        if (!isWeekly || portfolioHistory.length === 0) return undefined;
+        const seen = new Set<string>();
+        const ticks: number[] = [];
+        const indexToLabel: Record<number, string> = {};
+        portfolioHistory.forEach((s, i) => {
+            const dayKey = new Date(s.date).toLocaleDateString('en-US', {
+                timeZone: 'America/New_York',
+                year: 'numeric', month: '2-digit', day: '2-digit',
+            });
+            if (!seen.has(dayKey)) {
+                seen.add(dayKey);
+                ticks.push(i);
+                indexToLabel[i] = new Date(s.date).toLocaleDateString('en-US', {
+                    ...dateOpts,
+                    timeZone: 'America/New_York',
+                });
+            }
+        });
+        const formatter = (idx: number) => indexToLabel[idx] ?? '';
+        return { ticks, formatter };
+    }, [isWeekly, portfolioHistory, dateOpts]);
+
+    const dashboardXAxisConfig = useMemo(() => {
+        if (isIntraday) {
+            return {
+                type: 'number' as const,
+                domain: [MARKET_OPEN, MARKET_CLOSE] as [number, number],
+                ticks: MARKET_TICKS as (number | string)[],
+                tickFormatter: formatMarketTime,
+                interval: 'preserveStartEnd' as const,
+                allowDataOverflow: true,
+            };
+        }
+        if (weeklyTickConfig) {
+            return {
+                type: 'number' as const,
+                domain: [0, chartData.length - 1] as [number, number],
+                ticks: weeklyTickConfig.ticks as (number | string)[],
+                tickFormatter: weeklyTickConfig.formatter,
+                interval: 0 as number,
+            };
+        }
+        return {
+            type: 'category' as const,
+            ticks: pickCategoryTicks(chartData) as (number | string)[],
+            interval: 0 as number,
+        };
+    }, [isIntraday, chartData, weeklyTickConfig]);
+
+    const dashboardYAxisConfig = useMemo(() => ({
+        domain: ['auto', 'auto'] as ['auto', 'auto'],
+        tickFormatter: yAxisFormatter,
+        tickCount: 6,
+        width: 75,
+    }), [yAxisFormatter]);
+
+    const dashboardTooltipConfig = useMemo(() => ({
+        formatter: (value: number) => [`$${value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, 'Value'] as [string, string],
+        labelFormatter: isIntraday
+            ? (label: number) => `${formatMarketTime(label)} ET`
+            : isWeekly
+            ? (idx: number) => {
+                const s = portfolioHistory[idx];
+                if (!s) return '';
+                return new Date(s.date).toLocaleString('en-US', {
+                    month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
+                    timeZone: 'America/New_York',
+                }) + ' ET';
+            }
+            : undefined,
+    }), [isIntraday, isWeekly, portfolioHistory]);
 
     const handleCancelOrder = async (orderId: number) => {
         try {
@@ -369,75 +373,17 @@ export default function Dashboard() {
 
             {/* Portfolio History Chart */}
             <div className="panel mt-1">
-                    <div className="chart-header">
-                        <div className="time-period-selector" style={{ margin: 0 }}>
-                            {(['1D', '1W', '1M', '3M', '6M', '1Y', '5Y', 'ALL'] as HistoryPeriod[]).map(p => (
-                                <button
-                                    key={p}
-                                    className={`period-btn ${historyPeriod === p ? 'active' : ''}`}
-                                    onClick={() => setHistoryPeriod(p)}
-                                >
-                                    {p}
-                                </button>
-                            ))}
-                        </div>
-                    </div>
-                    <ResponsiveContainer width="100%" height={350}>
-                        <AreaChart data={chartData} margin={{ top: 5, right: 10, bottom: 10, left: 5 }}>
-                            <defs>
-                                <linearGradient id="portfolioGradient" x1="0" y1="0" x2="0" y2="1">
-                                    <stop offset="5%" stopColor={chartPositive ? '#4caf50' : '#f44336'} stopOpacity={0.3} />
-                                    <stop offset="95%" stopColor={chartPositive ? '#4caf50' : '#f44336'} stopOpacity={0} />
-                                </linearGradient>
-                            </defs>
-                            <XAxis
-                                dataKey="date"
-                                type={isIntraday ? 'number' : 'category'}
-                                domain={isIntraday ? [MARKET_OPEN, MARKET_CLOSE] : undefined}
-                                ticks={isIntraday ? MARKET_TICKS : isWeekly ? weeklyTicks : undefined}
-                                tickFormatter={isIntraday ? formatMarketTime : isWeekly ? (ts: string) => formatWeeklyTime(ts, spansYears) : undefined}
-                                allowDataOverflow={isIntraday}
-                                tick={{ fill: 'var(--text-secondary)', fontSize: 11 }}
-                                axisLine={false}
-                                tickLine={false}
-                                tickMargin={8}
-                                interval={isIntraday ? 'preserveStartEnd' : isWeekly ? 0 : Math.max(0, Math.ceil(chartData.length / 7) - 1)}
-                            />
-                            <YAxis
-                                tick={{ fill: 'var(--text-secondary)', fontSize: 11 }}
-                                axisLine={false}
-                                tickLine={false}
-                                tickMargin={6}
-                                width={75}
-                                tickFormatter={yAxisFormatter}
-                                domain={['auto', 'auto']}
-                                tickCount={6}
-                            />
-                            <Tooltip
-                                contentStyle={{
-                                    backgroundColor: 'var(--bg-panel)',
-                                    border: '1px solid var(--input-border)',
-                                    borderRadius: '0.5rem',
-                                    fontSize: '0.85rem',
-                                }}
-                                formatter={(value: number) => [`$${value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, 'Value']}
-                                labelFormatter={isIntraday
-                                    ? (label: number) => `${formatMarketTime(label)} ET`
-                                    : isWeekly
-                                    ? (label: string) => formatWeeklyTooltip(label)
-                                    : undefined}
-                            />
-                            <Area
-                                type="monotone"
-                                dataKey="value"
-                                stroke={chartPositive ? '#4caf50' : '#f44336'}
-                                strokeWidth={2}
-                                fill="url(#portfolioGradient)"
-                                isAnimationActive={false}
-                            />
-                        </AreaChart>
-                    </ResponsiveContainer>
-                </div>
+                <UnifiedChart
+                    data={chartData}
+                    periods={['1D', '1W', '1M', '3M', '6M', '1Y', '5Y', 'ALL']}
+                    selectedPeriod={historyPeriod}
+                    onPeriodChange={(p) => setHistoryPeriod(p as HistoryPeriod)}
+                    isPositive={chartPositive}
+                    xAxisConfig={dashboardXAxisConfig}
+                    yAxisConfig={dashboardYAxisConfig}
+                    tooltipConfig={dashboardTooltipConfig}
+                />
+            </div>
 
             {/* Buying Power */}
             <div className="panel mt-1">

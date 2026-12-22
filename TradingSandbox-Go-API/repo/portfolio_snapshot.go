@@ -47,3 +47,16 @@ func (r *PortfolioSnapshotRepo) DeleteAllByUser(ctx context.Context, userID int6
 	_, err := r.db.ExecContext(ctx, `DELETE FROM portfolio_snapshots WHERE user_id = $1`, userID)
 	return err
 }
+
+// BulkInsert inserts multiple snapshots in a single query using generate_series.
+// All rows share the same value/cash/holdings — used for seeding flat-line history.
+func (r *PortfolioSnapshotRepo) BulkInsertFlat(ctx context.Context, userID int64, startDate, endDate time.Time, totalValue, cashBalance, holdingsValue interface{}) error {
+	_, err := r.db.ExecContext(ctx,
+		`INSERT INTO portfolio_snapshots (user_id, snapshot_date, total_value, cash_balance, holdings_value)
+		 SELECT $1, d::date, $4, $5, $6
+		 FROM generate_series($2::date, $3::date, '1 day'::interval) AS d
+		 ON CONFLICT (user_id, snapshot_date) DO NOTHING`,
+		userID, startDate, endDate, totalValue, cashBalance, holdingsValue,
+	)
+	return err
+}

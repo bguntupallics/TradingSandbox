@@ -1,0 +1,77 @@
+# CLAUDE.md — Project Context for Claude Code
+
+## Project Overview
+TradingSandbox is a paper trading platform. Users start with $100k virtual cash and trade real stocks with live market data.
+
+## Architecture
+
+| Component | Tech | Port | Dir |
+|-----------|------|------|-----|
+| API | Go 1.23, chi router, pgx | 8080 | `TradingSandbox-Go-API/` |
+| Frontend | React 19, TypeScript, Vite, Recharts | 5173 | `TradingSandbox-FrontEnd/` |
+| Data Acquisition | Python 3.12, FastAPI, Alpaca API, yfinance | 8000 | `DataAcquisition/` |
+| Database | PostgreSQL 15 (Docker) | 5432 | — |
+| Infrastructure | Terraform, AWS (ECS/RDS/ALB) | — | `infrastructure/` |
+
+## Running Locally
+```bash
+./builder run-all    # starts DB, API, DataAcquisition, Frontend concurrently
+./builder stop       # stops all
+make test            # runs all test suites
+```
+Individual: `make run-api`, `make run-frontend`, `make run-data`
+
+## Key Patterns
+
+### Go API (`TradingSandbox-Go-API/`)
+- **Entry:** `main.go` — wires repos → services → handlers
+- **Layout:** `handler/` (HTTP) → `service/` (business logic) → `repo/` (SQL) → `model/` (structs)
+- **DTOs:** `dto/` for request/response types, separate from `model/`
+- **Auth:** JWT cookies, middleware in `middleware/auth.go`
+- **WebSocket:** `ws/` hub for live price streaming
+- **Scheduler:** `scheduler/scheduler.go` — cron jobs (snapshots at 4:30 PM ET Mon-Fri, pending order processing, stock split checks)
+- **Config:** `.env` file loaded by `config/config.go`
+- **Build:** `go build -o bin/api .` or just `go run .`
+- **Test:** `go test ./...`
+
+### Frontend (`TradingSandbox-FrontEnd/`)
+- **Entry:** `src/main.tsx` → React Router
+- **Pages:** `src/pages/` — Dashboard.tsx (portfolio), StockDetailPage.tsx (individual stock)
+- **Components:** `src/components/` — UnifiedChart.tsx (shared chart for both pages)
+- **Services:** `src/services/api.ts` (REST), `src/services/websocket.ts` (live prices)
+- **Hooks:** `src/hooks/useLivePrice.ts` — WebSocket price subscriptions
+- **Styles:** `src/styles/global.css` — single CSS file, CSS variables for theming
+- **Utils:** `src/utils/chartUtils.ts` — shared chart helpers (market time, tick picking)
+- **Auth:** cookie-based, `credentials: 'include'` on all fetches
+- **Build:** `npx tsc --noEmit` (type check), `npm run build` (production)
+- **Test:** `npx vitest run`, lint with `npm run lint`
+
+### Data Acquisition (`DataAcquisition/`)
+- **Entry:** `src/api.py` — FastAPI app
+- **Endpoints:** market bars, latest trades, company info, market status, stock splits
+- **Data sources:** Alpaca (bars, trades, market status), yfinance (company info, splits)
+- **Auth:** API key via SHA256 hash
+- **Run:** `uvicorn src.api:app --reload --host 0.0.0.0 --port 8000`
+
+## Database (PostgreSQL)
+- Docker container: `tradingsandbox-postgres`
+- Connect: `docker exec tradingsandbox-postgres psql -U postgres -d tradingsandbox`
+- Key tables: `users`, `holdings`, `trades`, `portfolio_snapshots`, `pending_orders`, `watchlist_items`, `notifications`
+- Snapshots: daily portfolio value, seeded with 5 years of $100k flat history on registration
+
+## Chart System (recently refactored)
+- **UnifiedChart** (`src/components/UnifiedChart.tsx`): single AreaChart component used by both Dashboard and StockDetailPage
+- **Props-driven:** parent pages compute `data`, `xAxisConfig`, `yAxisConfig`, `tooltipConfig` and pass them in
+- **Period selector:** rendered inside UnifiedChart at bottom-center
+- **chartUtils.ts:** `toETMinutes`, `formatMarketTime`, `pickCategoryTicks`, market constants
+- **Intraday (1D):** numeric x-axis with market time ticks (570-960 minutes)
+- **Weekly (1W):** numeric index x-axis with tick at first point of each trading day
+- **Other periods:** category x-axis with ~6 evenly-spaced ticks via `pickCategoryTicks`, always including today
+- **Colors:** green (#4caf50) for positive, red (#f44336) for negative, gradient fill
+
+## Portfolio History
+- **Cron snapshot:** `scheduler.go` runs at 4:30 PM ET Mon-Fri, calls `SnapshotAllUsersWithHoldings`
+- **Registration/Reset seed:** `seedFlatHistory` in `service/user.go` bulk-inserts 5 years of daily $100k snapshots via `generate_series`
+- **Gap filling:** `GetHistory` in `service/snapshot.go` carries forward last known value for missing days
+- **Bar-based (1D/1W):** `GetBarBasedHistory` computes portfolio value at each market bar timestamp
+- **API endpoint:** `GET /api/trade/portfolio/history?days=N` (1=intraday, 7=weekly, 30/90/180/365/1825=daily snapshots)

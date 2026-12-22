@@ -12,8 +12,9 @@ import {
     recordSearchHistory,
 } from '../services/api';
 import type { PriceData, TimePeriod, CompanyInfo } from '../services/api';
-import StockChart from '../components/StockChart';
+import UnifiedChart from '../components/UnifiedChart';
 import TradePanel from '../components/TradePanel';
+import { toETMinutes, formatMarketTime, MARKET_OPEN, MARKET_CLOSE, pickCategoryTicks } from '../utils/chartUtils';
 import Skeleton, { SkeletonRow, SkeletonBlock } from '../components/Skeleton';
 import { useLivePrice } from '../hooks/useLivePrice';
 interface TradeResponse {
@@ -145,6 +146,59 @@ export default function StockDetailPage() {
         }
     };
 
+    // Transform priceData → { x, y }[]
+    const isIntraday = selectedPeriod === '1D';
+    const chartPoints = useMemo(() => {
+        if (isIntraday) {
+            return priceData.map(d => ({ x: toETMinutes(d.timestamp) as string | number, y: d.closingPrice }));
+        }
+        return priceData.map(d => ({ x: d.dateLabel as string | number, y: d.closingPrice }));
+    }, [priceData, isIntraday]);
+
+    const chartXAxisConfig = useMemo(() => {
+        if (isIntraday) {
+            return {
+                type: 'number' as const,
+                domain: [MARKET_OPEN, MARKET_CLOSE] as [number, number],
+                ticks: [600, 720, 840, 960],
+                tickFormatter: formatMarketTime,
+                interval: 0 as number,
+                allowDataOverflow: true,
+            };
+        }
+        return {
+            type: 'category' as const,
+            ticks: pickCategoryTicks(chartPoints) as (number | string)[],
+            interval: 0 as number,
+        };
+    }, [isIntraday, chartPoints]);
+
+    const chartYAxisConfig = useMemo(() => {
+        const prices = priceData.map(d => d.closingPrice);
+        const minPrice = prices.length > 0 ? Math.min(...prices) : 0;
+        const maxPrice = prices.length > 0 ? Math.max(...prices) : 0;
+        const pricePadding = (maxPrice - minPrice) * 0.05 || 1;
+        return {
+            domain: [
+                Math.floor((minPrice - pricePadding) * 100) / 100,
+                Math.ceil((maxPrice + pricePadding) * 100) / 100,
+            ] as [number, number],
+            tickFormatter: (price: number) => `$${price.toFixed(2)}`,
+            tickCount: 6,
+            width: 70,
+        };
+    }, [priceData]);
+
+    const chartTooltipConfig = useMemo(() => ({
+        formatter: (value: number) => [`$${value.toFixed(2)}`, 'Price'] as [string, string],
+        labelFormatter: isIntraday
+            ? (label: number) => `${formatMarketTime(label)} ET`
+            : (label: any) => `${label}`,
+    }), [isIntraday]);
+
+    const firstPrice = priceData.length ? priceData[0].closingPrice : undefined;
+    const chartIsPositive = priceChange >= 0;
+
     const handleTradeComplete = () => {
         // Refetch latest price
         fetchApi<TradeResponse>(
@@ -269,12 +323,17 @@ export default function StockDetailPage() {
             )}
 
             {/* Chart */}
-            <StockChart
-                priceData={priceData}
+            <UnifiedChart
+                data={chartPoints}
+                periods={['1D', '1W', '1M', '3M', '6M', '1Y', '5Y']}
                 selectedPeriod={selectedPeriod}
-                onPeriodChange={setSelectedPeriod}
+                onPeriodChange={(p) => setSelectedPeriod(p as TimePeriod)}
                 loading={chartLoading}
-                disabled={false}
+                xAxisConfig={chartXAxisConfig}
+                yAxisConfig={chartYAxisConfig}
+                tooltipConfig={chartTooltipConfig}
+                referenceLine={firstPrice}
+                isPositive={chartIsPositive}
             />
 
             {/* Trade Panel */}
