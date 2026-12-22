@@ -176,7 +176,7 @@ type TimePeriod struct {
 }
 
 var TimePeriods = map[string]TimePeriod{
-	"1D":  {Label: "1D", Timeframe: "5Min", DaysBack: 1},
+	"1D":  {Label: "1D", Timeframe: "1Min", DaysBack: 1},
 	"1W":  {Label: "1W", Timeframe: "1Hour", DaysBack: 7},
 	"1M":  {Label: "1M", Timeframe: "1Day", DaysBack: 30},
 	"3M":  {Label: "3M", Timeframe: "1Day", DaysBack: 90},
