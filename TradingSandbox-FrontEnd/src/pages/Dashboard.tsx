@@ -224,25 +224,23 @@ export default function Dashboard() {
         const max = Math.max(...values);
         const range = max - min;
 
-        const format = (v: number): string => {
+        return (v: number): string => {
+            // When the range is tiny, show full dollar values so each tick is distinct
+            if (range < 10) {
+                return `$${v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+            }
+            if (range < 500) {
+                return `$${v.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
+            }
             if (v >= 1_000_000) {
                 const decimals = range < 10_000 ? 3 : range < 100_000 ? 2 : 1;
                 return `$${(v / 1_000_000).toFixed(decimals)}M`;
             }
             if (v >= 1_000) {
-                const decimals = range < 500 ? 2 : range < 5_000 ? 1 : 0;
+                const decimals = range < 5_000 ? 2 : range < 50_000 ? 1 : 0;
                 return `$${(v / 1_000).toFixed(decimals)}k`;
             }
             return `$${v.toFixed(0)}`;
-        };
-
-        // Deduplicate: hide tick if it produces the same label as the previous tick
-        let prev = '';
-        return (v: number): string => {
-            const label = format(v);
-            if (label === prev) return '';
-            prev = label;
-            return label;
         };
     }, [chartData]);
 
