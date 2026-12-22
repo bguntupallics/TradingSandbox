@@ -98,8 +98,11 @@ const buildYAxisFormatter = (data: { value: number }[]): ((v: number) => string)
 };
 
 // Format timestamp string for 1W hourly chart tick labels
-const formatWeeklyTime = (timestamp: string): string => {
+const formatWeeklyTime = (timestamp: string, spansYears: boolean): string => {
     const d = new Date(timestamp);
+    if (spansYears) {
+        return d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: '2-digit', timeZone: 'America/New_York' });
+    }
     return d.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'America/New_York' });
 };
 
@@ -201,6 +204,14 @@ export default function Dashboard() {
     const isIntraday = historyPeriod === '1D';
     const isWeekly = historyPeriod === '1W';
 
+    // Check if the history data spans a year boundary (e.g. Dec → Jan).
+    const spansYears = useMemo(() => {
+        if (portfolioHistory.length < 2) return false;
+        const firstYear = new Date(portfolioHistory[0].date).getFullYear();
+        const lastYear = new Date(portfolioHistory[portfolioHistory.length - 1].date).getFullYear();
+        return firstYear !== lastYear;
+    }, [portfolioHistory]);
+
     const chartData = useMemo(() => {
         const totalValue = portfolio?.totalPortfolioValue ?? 0;
 
@@ -245,11 +256,14 @@ export default function Dashboard() {
             }));
         }
 
+        const dateOpts: Intl.DateTimeFormatOptions = spansYears
+            ? { month: 'short', day: 'numeric', year: '2-digit' }
+            : { month: 'short', day: 'numeric' };
         return portfolioHistory.map(s => ({
-            date: new Date(s.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) as string | number,
+            date: new Date(s.date).toLocaleDateString('en-US', dateOpts) as string | number,
             value: s.totalValue,
         }));
-    }, [portfolioHistory, historyPeriod, livePortfolioValue, portfolio, isIntraday, isWeekly]);
+    }, [portfolioHistory, historyPeriod, livePortfolioValue, portfolio, isIntraday, isWeekly, spansYears]);
 
     // Compute tick positions for 1W — first timestamp of each trading day
     const weeklyTicks = useMemo(() => {
@@ -363,7 +377,7 @@ export default function Dashboard() {
                                 type={isIntraday ? 'number' : 'category'}
                                 domain={isIntraday ? [MARKET_OPEN, MARKET_CLOSE] : undefined}
                                 ticks={isIntraday ? MARKET_TICKS : isWeekly ? weeklyTicks : undefined}
-                                tickFormatter={isIntraday ? formatMarketTime : isWeekly ? formatWeeklyTime : undefined}
+                                tickFormatter={isIntraday ? formatMarketTime : isWeekly ? (ts: string) => formatWeeklyTime(ts, spansYears) : undefined}
                                 allowDataOverflow={isIntraday}
                                 tick={{ fill: 'var(--text-secondary)', fontSize: 11 }}
                                 axisLine={false}
