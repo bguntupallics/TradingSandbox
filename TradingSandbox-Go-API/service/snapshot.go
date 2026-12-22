@@ -17,6 +17,7 @@ type SnapshotService struct {
 	snapshotRepo *repo.PortfolioSnapshotRepo
 	holdingRepo  *repo.HoldingRepo
 	userRepo     *repo.UserRepo
+	tradeRepo    *repo.TradeRepo
 	priceSvc     *PriceService
 }
 
@@ -24,12 +25,14 @@ func NewSnapshotService(
 	snapshotRepo *repo.PortfolioSnapshotRepo,
 	holdingRepo *repo.HoldingRepo,
 	userRepo *repo.UserRepo,
+	tradeRepo *repo.TradeRepo,
 	priceSvc *PriceService,
 ) *SnapshotService {
 	return &SnapshotService{
 		snapshotRepo: snapshotRepo,
 		holdingRepo:  holdingRepo,
 		userRepo:     userRepo,
+		tradeRepo:    tradeRepo,
 		priceSvc:     priceSvc,
 	}
 }
@@ -72,45 +75,54 @@ func (s *SnapshotService) GetHistory(ctx context.Context, username string, days 
 		return nil, ErrNotFound
 	}
 
-	var snaps []model.PortfolioSnapshot
-	var windowStart time.Time
 	now := time.Now()
+	initialBalance := decimal.NewFromFloat(100000.00)
 
+	// Determine the start of the requested window.
+	var windowStart time.Time
+	if days > 0 {
+		windowStart = now.AddDate(0, 0, -days)
+	}
+
+	// Find when the user first traded to know where the $100k flat line ends.
+	firstTrade, _ := s.tradeRepo.FindFirstTradeTime(ctx, user.ID)
+
+	// If the user has never traded, return a flat line at $100k.
+	if firstTrade == nil {
+		start := windowStart
+		if days <= 0 {
+			start = now.AddDate(0, 0, -1)
+		}
+		return []dto.PortfolioSnapshotDTO{
+			{Date: start.Format("2006-01-02"), TotalValue: initialBalance, CashBalance: initialBalance, HoldingsValue: decimal.Zero},
+			{Date: now.Format("2006-01-02"), TotalValue: initialBalance, CashBalance: initialBalance, HoldingsValue: decimal.Zero},
+		}, nil
+	}
+
+	var snaps []model.PortfolioSnapshot
 	if days <= 0 {
 		snaps, err = s.snapshotRepo.FindByUserAll(ctx, user.ID)
 	} else {
-		windowStart = now.AddDate(0, 0, -days)
 		snaps, err = s.snapshotRepo.FindByUserAfterDate(ctx, user.ID, windowStart)
 	}
 	if err != nil {
 		return nil, err
 	}
 
-	initialBalance := decimal.NewFromFloat(100000.00)
-
-	// If no snapshots exist, return a flat line at current cash balance
-	// across the requested window.
-	if len(snaps) == 0 {
-		start := windowStart
-		if days <= 0 {
-			start = now.AddDate(0, 0, -1)
-		}
-		return []dto.PortfolioSnapshotDTO{
-			{Date: start.Format("2006-01-02"), TotalValue: user.CashBalance, CashBalance: user.CashBalance, HoldingsValue: decimal.Zero},
-			{Date: now.Format("2006-01-02"), TotalValue: user.CashBalance, CashBalance: user.CashBalance, HoldingsValue: decimal.Zero},
-		}, nil
-	}
-
 	result := make([]dto.PortfolioSnapshotDTO, 0, len(snaps)+2)
 
-	// Backfill a flat line at the initial balance for the gap before the
-	// first real snapshot so the chart covers the entire requested window.
-	firstDate := snaps[0].SnapshotDate
-	if days > 0 && firstDate.After(windowStart.AddDate(0, 0, 1)) {
+	// Backfill a $100k flat line from the window start up to the day before
+	// the first real data point (first trade or first snapshot).
+	firstDataDate := *firstTrade
+	if len(snaps) > 0 && snaps[0].SnapshotDate.Before(firstDataDate) {
+		firstDataDate = snaps[0].SnapshotDate
+	}
+
+	if days > 0 && firstDataDate.After(windowStart.AddDate(0, 0, 1)) {
 		result = append(result, dto.PortfolioSnapshotDTO{
 			Date: windowStart.Format("2006-01-02"), TotalValue: initialBalance, CashBalance: initialBalance, HoldingsValue: decimal.Zero,
 		})
-		dayBefore := firstDate.AddDate(0, 0, -1)
+		dayBefore := firstDataDate.AddDate(0, 0, -1)
 		if dayBefore.After(windowStart) {
 			result = append(result, dto.PortfolioSnapshotDTO{
 				Date: dayBefore.Format("2006-01-02"), TotalValue: initialBalance, CashBalance: initialBalance, HoldingsValue: decimal.Zero,
@@ -126,11 +138,34 @@ func (s *SnapshotService) GetHistory(ctx context.Context, username string, days 
 			HoldingsValue: snap.HoldingsValue,
 		})
 	}
+
+	// If there are no snapshots yet (cron hasn't run) but the user has traded,
+	// add a point for today using current portfolio state.
+	if len(snaps) == 0 {
+		holdings, herr := s.holdingRepo.FindByUser(ctx, user.ID)
+		if herr == nil {
+			holdingsValue := decimal.Zero
+			for _, h := range holdings {
+				t, perr := s.priceSvc.GetLatestTrade(ctx, h.Symbol)
+				if perr != nil || t == nil {
+					holdingsValue = holdingsValue.Add(h.Quantity.Mul(h.AverageCost))
+					continue
+				}
+				holdingsValue = holdingsValue.Add(h.Quantity.Mul(decimal.NewFromFloat(t.Price)))
+			}
+			totalValue := user.CashBalance.Add(holdingsValue)
+			result = append(result, dto.PortfolioSnapshotDTO{
+				Date: now.Format("2006-01-02"), TotalValue: totalValue, CashBalance: user.CashBalance, HoldingsValue: holdingsValue,
+			})
+		}
+	}
+
 	return result, nil
 }
 
 // GetBarBasedHistory computes portfolio value at each bar interval using
 // market bar data for each held symbol. Works for any period (1D, 1W, etc.).
+// Bars before the user's first trade are shown at the initial $100k balance.
 func (s *SnapshotService) GetBarBasedHistory(ctx context.Context, username string, period dto.TimePeriod) ([]dto.PortfolioSnapshotDTO, error) {
 	user, err := s.userRepo.FindByUsername(ctx, username)
 	if err != nil || user == nil {
@@ -142,10 +177,11 @@ func (s *SnapshotService) GetBarBasedHistory(ctx context.Context, username strin
 		return nil, err
 	}
 
+	initialBalance := decimal.NewFromFloat(100000.00)
 	cashBalance := user.CashBalance
 	now := time.Now().In(nyLoc)
 
-	// If no holdings, return a flat line at cash balance
+	// If no holdings, return a flat line at the initial balance
 	if len(holdings) == 0 {
 		var start time.Time
 		if period.DaysBack == 1 {
@@ -154,10 +190,13 @@ func (s *SnapshotService) GetBarBasedHistory(ctx context.Context, username strin
 			start = now.AddDate(0, 0, -period.DaysBack)
 		}
 		return []dto.PortfolioSnapshotDTO{
-			{Date: start.Format(time.RFC3339), TotalValue: cashBalance, CashBalance: cashBalance, HoldingsValue: decimal.Zero},
-			{Date: now.Format(time.RFC3339), TotalValue: cashBalance, CashBalance: cashBalance, HoldingsValue: decimal.Zero},
+			{Date: start.Format(time.RFC3339), TotalValue: initialBalance, CashBalance: initialBalance, HoldingsValue: decimal.Zero},
+			{Date: now.Format(time.RFC3339), TotalValue: initialBalance, CashBalance: initialBalance, HoldingsValue: decimal.Zero},
 		}, nil
 	}
+
+	// Find when the user first traded.
+	firstTrade, _ := s.tradeRepo.FindFirstTradeTime(ctx, user.ID)
 
 	// Fetch bars for each held symbol
 	symbolBars := make(map[string]map[string]decimal.Decimal)
@@ -200,11 +239,23 @@ func (s *SnapshotService) GetBarBasedHistory(ctx context.Context, username strin
 	}
 	sort.Strings(timestamps)
 
-	// Build portfolio value at each timestamp using carry-forward prices
+	// Build portfolio value at each timestamp using carry-forward prices.
+	// For timestamps before the user's first trade, emit the initial $100k balance.
 	result := make([]dto.PortfolioSnapshotDTO, 0, len(timestamps))
 	lastPrice := make(map[string]decimal.Decimal)
 
 	for _, ts := range timestamps {
+		// If this bar is before the user's first trade, show flat $100k.
+		if firstTrade != nil {
+			barTime, parseErr := time.Parse(time.RFC3339, ts)
+			if parseErr == nil && barTime.Before(*firstTrade) {
+				result = append(result, dto.PortfolioSnapshotDTO{
+					Date: ts, TotalValue: initialBalance, CashBalance: initialBalance, HoldingsValue: decimal.Zero,
+				})
+				continue
+			}
+		}
+
 		holdingsValue := decimal.Zero
 		for _, h := range holdings {
 			if priceMap := symbolBars[h.Symbol]; priceMap != nil {

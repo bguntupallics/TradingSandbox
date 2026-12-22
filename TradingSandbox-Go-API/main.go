@@ -103,7 +103,7 @@ func main() {
 	emailSvc := service.NewConsoleEmailService()
 	priceSvc := service.NewPriceService(cfg.FastAPIBaseURL, cfg.FastAPIAccessKey, dailyPriceRepo)
 	notifSvc := service.NewNotificationService(notifRepo, userRepo)
-	snapshotSvc := service.NewSnapshotService(snapshotRepo, holdingRepo, userRepo, priceSvc)
+	snapshotSvc := service.NewSnapshotService(snapshotRepo, holdingRepo, userRepo, tradeRepo, priceSvc)
 	userSvc := service.NewUserService(userRepo, roleRepo, emailTokenRepo, passwordTokenRepo, tradeRepo, holdingRepo, pendingOrderRepo, snapshotRepo, notifRepo, searchHistoryRepo, emailSvc)
 	searchHistorySvc := service.NewSearchHistoryService(searchHistoryRepo, userRepo)
 	authSvc := service.NewAuthService(userRepo, roleRepo, jwtMgr)
