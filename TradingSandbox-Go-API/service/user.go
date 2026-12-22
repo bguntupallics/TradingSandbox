@@ -23,16 +23,17 @@ var usernameRegex = regexp.MustCompile(`^[a-zA-Z0-9._-]{3,30}$`)
 var initialBalance = decimal.NewFromFloat(100000.00)
 
 type UserService struct {
-	userRepo         *repo.UserRepo
-	roleRepo         *repo.RoleRepo
-	emailTokenRepo   *repo.EmailVerificationTokenRepo
+	userRepo          *repo.UserRepo
+	roleRepo          *repo.RoleRepo
+	emailTokenRepo    *repo.EmailVerificationTokenRepo
 	passwordTokenRepo *repo.PasswordResetTokenRepo
-	tradeRepo        *repo.TradeRepo
-	holdingRepo      *repo.HoldingRepo
-	pendingOrderRepo *repo.PendingOrderRepo
-	snapshotRepo     *repo.PortfolioSnapshotRepo
-	notifRepo        *repo.NotificationRepo
-	emailSvc         EmailService
+	tradeRepo         *repo.TradeRepo
+	holdingRepo       *repo.HoldingRepo
+	pendingOrderRepo  *repo.PendingOrderRepo
+	snapshotRepo      *repo.PortfolioSnapshotRepo
+	notifRepo         *repo.NotificationRepo
+	searchHistoryRepo *repo.SearchHistoryRepo
+	emailSvc          EmailService
 }
 
 func NewUserService(
@@ -45,19 +46,21 @@ func NewUserService(
 	pendingOrderRepo *repo.PendingOrderRepo,
 	snapshotRepo *repo.PortfolioSnapshotRepo,
 	notifRepo *repo.NotificationRepo,
+	searchHistoryRepo *repo.SearchHistoryRepo,
 	emailSvc EmailService,
 ) *UserService {
 	return &UserService{
-		userRepo:         userRepo,
-		roleRepo:         roleRepo,
-		emailTokenRepo:   emailTokenRepo,
+		userRepo:          userRepo,
+		roleRepo:          roleRepo,
+		emailTokenRepo:    emailTokenRepo,
 		passwordTokenRepo: passwordTokenRepo,
-		tradeRepo:        tradeRepo,
-		holdingRepo:      holdingRepo,
-		pendingOrderRepo: pendingOrderRepo,
-		snapshotRepo:     snapshotRepo,
-		notifRepo:        notifRepo,
-		emailSvc:         emailSvc,
+		tradeRepo:         tradeRepo,
+		holdingRepo:       holdingRepo,
+		pendingOrderRepo:  pendingOrderRepo,
+		snapshotRepo:      snapshotRepo,
+		notifRepo:         notifRepo,
+		searchHistoryRepo: searchHistoryRepo,
+		emailSvc:          emailSvc,
 	}
 }
 
@@ -415,6 +418,7 @@ func (s *UserService) ResetAccount(ctx context.Context, username string) error {
 	_ = s.tradeRepo.DeleteAllByUser(ctx, user.ID)
 	_ = s.pendingOrderRepo.DeleteAllByUser(ctx, user.ID)
 	_ = s.snapshotRepo.DeleteAllByUser(ctx, user.ID)
+	_ = s.searchHistoryRepo.DeleteAllByUser(ctx, user.ID)
 
 	// Reset cash balance
 	user.CashBalance = initialBalance

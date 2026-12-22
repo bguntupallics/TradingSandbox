@@ -61,6 +61,7 @@ func main() {
 	stockSplitRepo := repo.NewStockSplitRepo(database)
 	emailTokenRepo := repo.NewEmailVerificationTokenRepo(database)
 	passwordTokenRepo := repo.NewPasswordResetTokenRepo(database)
+	searchHistoryRepo := repo.NewSearchHistoryRepo(database)
 
 	// Seed data
 	ctx := context.Background()
@@ -68,6 +69,12 @@ func main() {
 	// Ensure stock_splits table exists
 	if err := stockSplitRepo.EnsureTable(ctx); err != nil {
 		slog.Error("failed to ensure stock_splits table", "err", err)
+		os.Exit(1)
+	}
+
+	// Ensure search_history table exists
+	if err := searchHistoryRepo.EnsureTable(ctx); err != nil {
+		slog.Error("failed to ensure search_history table", "err", err)
 		os.Exit(1)
 	}
 
@@ -97,7 +104,8 @@ func main() {
 	priceSvc := service.NewPriceService(cfg.FastAPIBaseURL, cfg.FastAPIAccessKey, dailyPriceRepo)
 	notifSvc := service.NewNotificationService(notifRepo, userRepo)
 	snapshotSvc := service.NewSnapshotService(snapshotRepo, holdingRepo, userRepo, priceSvc)
-	userSvc := service.NewUserService(userRepo, roleRepo, emailTokenRepo, passwordTokenRepo, tradeRepo, holdingRepo, pendingOrderRepo, snapshotRepo, notifRepo, emailSvc)
+	userSvc := service.NewUserService(userRepo, roleRepo, emailTokenRepo, passwordTokenRepo, tradeRepo, holdingRepo, pendingOrderRepo, snapshotRepo, notifRepo, searchHistoryRepo, emailSvc)
+	searchHistorySvc := service.NewSearchHistoryService(searchHistoryRepo, userRepo)
 	authSvc := service.NewAuthService(userRepo, roleRepo, jwtMgr)
 	tradingSvc := service.NewTradingService(userRepo, tradeRepo, holdingRepo, pendingOrderRepo, notifRepo, priceSvc, snapshotSvc)
 	splitSvc := service.NewSplitService(holdingRepo, tradeRepo, pendingOrderRepo, stockSplitRepo, notifRepo, dailyPriceRepo, userRepo, priceSvc)
@@ -110,6 +118,7 @@ func main() {
 	priceHandler := handler.NewPriceHandler(priceSvc)
 	notifHandler := handler.NewNotificationHandler(notifSvc)
 	watchlistHandler := handler.NewWatchlistHandler(watchlistSvc)
+	searchHistoryHandler := handler.NewSearchHistoryHandler(searchHistorySvc)
 	adminHandler := handler.NewAdminHandler()
 	oauth2Handler := handler.NewOAuth2Handler(googleOAuth, authSvc, userRepo, roleRepo, notifRepo, cookieMgr, cfg.FrontendURL)
 
@@ -218,6 +227,10 @@ func main() {
 		r.Post("/api/watchlist/{symbol}", watchlistHandler.Add)
 		r.Delete("/api/watchlist/{symbol}", watchlistHandler.Remove)
 		r.Get("/api/watchlist/{symbol}/status", watchlistHandler.IsWatching)
+
+		// Search History
+		r.Get("/api/search-history", searchHistoryHandler.GetHistory)
+		r.Post("/api/search-history/{symbol}", searchHistoryHandler.RecordSearch)
 
 		// Admin
 		r.Route("/api/admin", func(r chi.Router) {

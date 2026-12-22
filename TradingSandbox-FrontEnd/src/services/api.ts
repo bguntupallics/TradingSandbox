@@ -319,6 +319,22 @@ export async function fetchCompanyInfo(symbol: string): Promise<CompanyInfo> {
     return fetchApi<CompanyInfo>(`/api/prices/company-info/${encodeURIComponent(symbol)}`);
 }
 
+// --- Search History ---
+
+export interface SearchHistoryItem {
+    id: number;
+    symbol: string;
+    searchedAt: string;
+}
+
+export async function fetchSearchHistory(): Promise<SearchHistoryItem[]> {
+    return fetchApi<SearchHistoryItem[]>('/api/search-history');
+}
+
+export async function recordSearchHistory(symbol: string): Promise<void> {
+    await fetchApi(`/api/search-history/${encodeURIComponent(symbol)}`, { method: 'POST' });
+}
+
 // --- Account API ---
 
 export async function resetAccount(): Promise<void> {

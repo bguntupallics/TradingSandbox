@@ -9,6 +9,7 @@ import {
     removeFromWatchlist,
     checkWatchlistStatus,
     getErrorMessage,
+    recordSearchHistory,
 } from '../services/api';
 import type { PriceData, TimePeriod, CompanyInfo } from '../services/api';
 import StockChart from '../components/StockChart';
@@ -89,6 +90,8 @@ export default function StockDetailPage() {
                             prices[0].closingPrice
                     );
                 }
+
+                recordSearchHistory(upperSymbol).catch(() => {});
             })
             .catch((err) => {
                 setError(getErrorMessage(err));
