@@ -83,15 +83,15 @@ const formatYAxis = (v: number): string => {
     return `$${v.toFixed(0)}`;
 };
 
-// Format epoch timestamp for 1W hourly chart labels
-const formatWeeklyTime = (epoch: number): string => {
-    const d = new Date(epoch);
+// Format timestamp string for 1W hourly chart tick labels
+const formatWeeklyTime = (timestamp: string): string => {
+    const d = new Date(timestamp);
     return d.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'America/New_York' });
 };
 
-// Format epoch timestamp for 1W tooltip
-const formatWeeklyTooltip = (epoch: number): string => {
-    const d = new Date(epoch);
+// Format timestamp string for 1W tooltip
+const formatWeeklyTooltip = (timestamp: string): string => {
+    const d = new Date(timestamp);
     return d.toLocaleString('en-US', {
         weekday: 'short',
         month: 'short',
@@ -224,9 +224,9 @@ export default function Dashboard() {
         }
 
         if (isWeekly) {
-            // 1W uses hourly bar data — use epoch timestamps for numeric axis
+            // 1W uses hourly bar data — category axis (skips weekend gaps)
             return portfolioHistory.map(s => ({
-                date: new Date(s.date).getTime() as string | number,
+                date: s.date as string | number,
                 value: s.totalValue,
             }));
         }
@@ -237,17 +237,17 @@ export default function Dashboard() {
         }));
     }, [portfolioHistory, historyPeriod, livePortfolioValue, portfolio, isIntraday, isWeekly]);
 
-    // Compute tick positions for 1W — one per trading day
+    // Compute tick positions for 1W — first timestamp of each trading day
     const weeklyTicks = useMemo(() => {
         if (!isWeekly || portfolioHistory.length === 0) return undefined;
         const seen = new Set<string>();
-        const ticks: number[] = [];
+        const ticks: string[] = [];
         for (const s of portfolioHistory) {
             const d = new Date(s.date);
             const dayKey = d.toLocaleDateString('en-US', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' });
             if (!seen.has(dayKey)) {
                 seen.add(dayKey);
-                ticks.push(d.getTime());
+                ticks.push(s.date);
             }
         }
         return ticks;
@@ -348,8 +348,8 @@ export default function Dashboard() {
                             </defs>
                             <XAxis
                                 dataKey="date"
-                                type={isIntraday || isWeekly ? 'number' : 'category'}
-                                domain={isIntraday ? [MARKET_OPEN, MARKET_CLOSE] : isWeekly ? ['dataMin', 'dataMax'] : undefined}
+                                type={isIntraday ? 'number' : 'category'}
+                                domain={isIntraday ? [MARKET_OPEN, MARKET_CLOSE] : undefined}
                                 ticks={isIntraday ? MARKET_TICKS : isWeekly ? weeklyTicks : undefined}
                                 tickFormatter={isIntraday ? formatMarketTime : isWeekly ? formatWeeklyTime : undefined}
                                 allowDataOverflow={isIntraday}
@@ -378,7 +378,7 @@ export default function Dashboard() {
                                 labelFormatter={isIntraday
                                     ? (label: number) => `${formatMarketTime(label)} ET`
                                     : isWeekly
-                                    ? (label: number) => formatWeeklyTooltip(label)
+                                    ? (label: string) => formatWeeklyTooltip(label)
                                     : undefined}
                             />
                             <Area
