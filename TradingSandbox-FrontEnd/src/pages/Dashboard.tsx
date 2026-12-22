@@ -415,9 +415,7 @@ export default function Dashboard() {
                                 stroke={chartPositive ? '#4caf50' : '#f44336'}
                                 strokeWidth={2}
                                 fill="url(#portfolioGradient)"
-                                isAnimationActive={true}
-                                animationDuration={isIntraday ? 800 : 300}
-                                animationEasing="ease-in-out"
+                                isAnimationActive={false}
                             />
                         </AreaChart>
                     </ResponsiveContainer>

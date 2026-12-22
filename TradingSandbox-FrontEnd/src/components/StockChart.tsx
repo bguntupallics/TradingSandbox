@@ -222,9 +222,7 @@ export default function StockChart({
                                 stroke={isPositive ? '#4caf50' : '#f44336'}
                                 strokeWidth={2}
                                 dot={false}
-                                isAnimationActive={true}
-                                animationDuration={isIntraday ? 800 : 300}
-                                animationEasing="ease-in-out"
+                                isAnimationActive={false}
                             />
                         </LineChart>
                     </ResponsiveContainer>
