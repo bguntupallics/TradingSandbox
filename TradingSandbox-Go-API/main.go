@@ -59,7 +59,6 @@ func main() {
 	watchlistRepo := repo.NewWatchlistRepo(database)
 	dailyPriceRepo := repo.NewDailyPriceRepo(database)
 	stockSplitRepo := repo.NewStockSplitRepo(database)
-	emailTokenRepo := repo.NewEmailVerificationTokenRepo(database)
 	passwordTokenRepo := repo.NewPasswordResetTokenRepo(database)
 	searchHistoryRepo := repo.NewSearchHistoryRepo(database)
 
@@ -104,7 +103,7 @@ func main() {
 	priceSvc := service.NewPriceService(cfg.FastAPIBaseURL, cfg.FastAPIAccessKey, dailyPriceRepo)
 	notifSvc := service.NewNotificationService(notifRepo, userRepo)
 	snapshotSvc := service.NewSnapshotService(snapshotRepo, holdingRepo, userRepo, tradeRepo, priceSvc)
-	userSvc := service.NewUserService(userRepo, roleRepo, emailTokenRepo, passwordTokenRepo, tradeRepo, holdingRepo, pendingOrderRepo, snapshotRepo, notifRepo, searchHistoryRepo, emailSvc)
+	userSvc := service.NewUserService(userRepo, roleRepo, passwordTokenRepo, tradeRepo, holdingRepo, pendingOrderRepo, snapshotRepo, notifRepo, searchHistoryRepo, emailSvc)
 	searchHistorySvc := service.NewSearchHistoryService(searchHistoryRepo, userRepo)
 	authSvc := service.NewAuthService(userRepo, roleRepo, jwtMgr)
 	tradingSvc := service.NewTradingService(userRepo, tradeRepo, holdingRepo, pendingOrderRepo, notifRepo, priceSvc, snapshotSvc)
@@ -170,8 +169,6 @@ func main() {
 		r.Post("/login", authHandler.Login)
 		r.Post("/login/", authHandler.Login)
 		r.Post("/logout", authHandler.Logout)
-		r.Get("/verify", authHandler.VerifyEmail)
-		r.Post("/resend-verification", authHandler.ResendVerification)
 		r.Post("/forgot-password", authHandler.ForgotPassword)
 		r.Post("/reset-password", authHandler.ResetPassword)
 		// /me requires auth

@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/bhargavguntupalli/tradingsandbox-go-api/auth"
@@ -197,7 +198,7 @@ func (h *OAuth2Handler) processOAuth2User(r *http.Request, claims *auth.GoogleCl
 		return nil, err
 	}
 
-	base := claims.Email[:indexOf(claims.Email, '@')]
+	base := claims.Email[:strings.Index(claims.Email, "@")]
 	username := ensureUniqueUsernameOAuth(ctx, h.userRepo, base)
 	googleID := claims.Sub
 	firstName := claims.GivenName
@@ -247,15 +248,6 @@ func clearCookie(w http.ResponseWriter, name string) {
 		MaxAge:   -1,
 		HttpOnly: true,
 	})
-}
-
-func indexOf(s string, c byte) int {
-	for i := 0; i < len(s); i++ {
-		if s[i] == c {
-			return i
-		}
-	}
-	return len(s)
 }
 
 func ensureUniqueUsernameOAuth(ctx context.Context, userRepo *repo.UserRepo, base string) string {

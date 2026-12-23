@@ -1,6 +1,6 @@
 from fastapi import FastAPI, APIRouter, HTTPException, Depends, Security, status
 from fastapi.security.api_key import APIKeyHeader
-from datetime import datetime, timezone, timedelta
+from datetime import datetime, timedelta
 from typing import Optional, List
 from pydantic import BaseModel, Field, ConfigDict
 import requests
@@ -208,13 +208,6 @@ class BarData(BaseModel):
     bars: dict
 
 
-class MarketCapResponse(BaseModel):
-    symbol: str
-    market_cap: float
-    currency: str
-    timestamp: datetime
-
-
 class MarketStatus(BaseModel):
     is_open: bool  # true if market is open now
     next_open: datetime  # when the market will next open
@@ -351,34 +344,6 @@ def _fetch_yf_info(symbol: str) -> dict:
     """Fetch yfinance info in a thread with timeout."""
     ticker = yf.Ticker(symbol)
     return ticker.info
-
-
-@api_router.get("/market-cap/{symbol}", response_model=MarketCapResponse)
-@limiter.limit("20/minute")
-def get_market_cap(symbol: str, request: Request):
-    symbol = validate_symbol(symbol)
-
-    try:
-        future = yf_executor.submit(_fetch_yf_info, symbol)
-        info = future.result(timeout=10)
-    except FuturesTimeoutError:
-        raise HTTPException(status_code=504, detail=f"Timeout fetching data for {symbol}")
-    except Exception as e:
-        logger.exception("Error fetching market cap for %s: %s", symbol, str(e))
-        raise HTTPException(status_code=503, detail=f"Failed to fetch data for {symbol}")
-
-    market_cap = info.get("marketCap")
-    currency = info.get("currency", "USD")
-    price = info.get("regularMarketPrice") or info.get("previousClose")
-
-    if market_cap is None or price is None:
-        raise HTTPException(
-            status_code=404,
-            detail=f"Data not available for {symbol}"
-        )
-
-    # 2. Return structured response
-    return MarketCapResponse(symbol=symbol, market_cap=market_cap, currency=currency, timestamp=datetime.now(timezone.utc))
 
 
 @api_router.get("/market-status", response_model=MarketStatus)

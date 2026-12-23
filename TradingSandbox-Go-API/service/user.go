@@ -25,7 +25,6 @@ var initialBalance = decimal.NewFromFloat(100000.00)
 type UserService struct {
 	userRepo          *repo.UserRepo
 	roleRepo          *repo.RoleRepo
-	emailTokenRepo    *repo.EmailVerificationTokenRepo
 	passwordTokenRepo *repo.PasswordResetTokenRepo
 	tradeRepo         *repo.TradeRepo
 	holdingRepo       *repo.HoldingRepo
@@ -39,7 +38,6 @@ type UserService struct {
 func NewUserService(
 	userRepo *repo.UserRepo,
 	roleRepo *repo.RoleRepo,
-	emailTokenRepo *repo.EmailVerificationTokenRepo,
 	passwordTokenRepo *repo.PasswordResetTokenRepo,
 	tradeRepo *repo.TradeRepo,
 	holdingRepo *repo.HoldingRepo,
@@ -52,7 +50,6 @@ func NewUserService(
 	return &UserService{
 		userRepo:          userRepo,
 		roleRepo:          roleRepo,
-		emailTokenRepo:    emailTokenRepo,
 		passwordTokenRepo: passwordTokenRepo,
 		tradeRepo:         tradeRepo,
 		holdingRepo:       holdingRepo,
@@ -77,12 +74,6 @@ func (s *UserService) RegisterNewUser(ctx context.Context, req dto.RegisterReque
 
 	email := strings.TrimSpace(strings.ToLower(req.Email))
 
-	// Delete any unverified accounts with this email
-	if err := s.userRepo.DeleteUnverifiedByEmail(ctx, email); err != nil {
-		slog.Warn("failed to clean up unverified accounts", "err", err)
-	}
-
-	// Check if email is taken by a verified user
 	existing, err := s.userRepo.FindByEmail(ctx, email)
 	if err != nil {
 		return fmt.Errorf("checking email: %w", err)
@@ -127,102 +118,7 @@ func (s *UserService) RegisterNewUser(ctx context.Context, req dto.RegisterReque
 	// portfolio chart shows a clean flat line for all time periods.
 	s.seedFlatHistory(ctx, user.ID)
 
-	// Create verification token
-	token := generateToken()
-	evToken := &model.EmailVerificationToken{
-		Token:     token,
-		UserID:    user.ID,
-		ExpiresAt: time.Now().Add(24 * time.Hour),
-		Used:      false,
-	}
-	if err := s.emailTokenRepo.Create(ctx, evToken); err != nil {
-		slog.Error("failed to create verification token", "err", err)
-	}
-
-	_ = s.emailSvc.SendVerificationEmail(user.Email, token)
-
 	return nil
-}
-
-func (s *UserService) VerifyEmail(ctx context.Context, tokenStr string) error {
-	token, err := s.emailTokenRepo.FindByToken(ctx, tokenStr)
-	if err != nil {
-		return fmt.Errorf("finding token: %w", err)
-	}
-	if token == nil {
-		return fmt.Errorf("%w: invalid verification token", ErrInvalidArgument)
-	}
-	if token.Used {
-		return fmt.Errorf("%w: token already used", ErrInvalidArgument)
-	}
-	if time.Now().After(token.ExpiresAt) {
-		return fmt.Errorf("%w: verification token has expired", ErrInvalidArgument)
-	}
-
-	if err := s.emailTokenRepo.MarkUsed(ctx, token.ID); err != nil {
-		return fmt.Errorf("marking token used: %w", err)
-	}
-
-	var userByID model.User
-	err = s.userRepo.FindByIDRaw(ctx, token.UserID, &userByID)
-	if err != nil {
-		return fmt.Errorf("finding user: %w", err)
-	}
-
-	userByID.EmailVerified = true
-	if err := s.userRepo.Update(ctx, &userByID); err != nil {
-		return fmt.Errorf("updating user: %w", err)
-	}
-
-	// Send welcome notification
-	notif := &model.Notification{
-		UserID:    userByID.ID,
-		Type:      model.NotifAccountVerified,
-		Title:     "Account Verified",
-		Message:   "Your email has been verified. Welcome to TradingSandbox!",
-		IsRead:    false,
-		CreatedAt: time.Now(),
-	}
-	_ = s.notifRepo.Create(ctx, notif)
-
-	// Send welcome notification
-	welcome := &model.Notification{
-		UserID:    userByID.ID,
-		Type:      model.NotifWelcome,
-		Title:     "Welcome to TradingSandbox!",
-		Message:   "You've been given $100,000 in virtual cash to start trading. Search for stocks and start building your portfolio!",
-		IsRead:    false,
-		CreatedAt: time.Now(),
-	}
-	_ = s.notifRepo.Create(ctx, welcome)
-
-	return nil
-}
-
-func (s *UserService) ResendVerification(ctx context.Context, email string) error {
-	user, err := s.userRepo.FindByEmail(ctx, strings.TrimSpace(strings.ToLower(email)))
-	if err != nil {
-		return fmt.Errorf("finding user: %w", err)
-	}
-	if user == nil {
-		return fmt.Errorf("%w: no account found with this email", ErrNotFound)
-	}
-	if user.EmailVerified {
-		return fmt.Errorf("%w: email is already verified", ErrInvalidArgument)
-	}
-
-	token := generateToken()
-	evToken := &model.EmailVerificationToken{
-		Token:     token,
-		UserID:    user.ID,
-		ExpiresAt: time.Now().Add(24 * time.Hour),
-		Used:      false,
-	}
-	if err := s.emailTokenRepo.Create(ctx, evToken); err != nil {
-		return fmt.Errorf("creating token: %w", err)
-	}
-
-	return s.emailSvc.SendVerificationEmail(user.Email, token)
 }
 
 func (s *UserService) GetUserDTOByUsername(ctx context.Context, username string) (*dto.UserDTO, error) {

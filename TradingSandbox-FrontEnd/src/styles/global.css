@@ -124,14 +124,6 @@ h3 { font-size: 1.1rem;  font-weight: 600; }
     transition: box-shadow var(--transition);
 }
 
-.price-panel {
-    background-color: var(--bg-panel);
-    padding: 1.25rem;
-    border-radius: var(--radius-lg);
-    margin-top: 1rem;
-    box-shadow: var(--shadow-sm);
-}
-
 /*--------------------------------------------------------------
 4.5 Form Controls
 --------------------------------------------------------------*/
@@ -459,30 +451,6 @@ button:disabled {
     color: var(--accent-red);
     margin: 0.5rem 0;
     font-size: 0.9rem;
-}
-
-.return-panel {
-    display: flex;
-    align-items: center;
-    gap: 1rem;
-}
-
-.return-value.positive { color: var(--accent-green); }
-.return-value.negative { color: var(--accent-red); }
-
-.return-panel .return-values {
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    gap: 1rem;
-}
-
-.return-panel h2 {
-    margin-bottom: 0.5rem;
-}
-
-.chart-panel {
-    margin-top: 1rem;
 }
 
 /* Account panel */
@@ -1455,18 +1423,6 @@ button:disabled {
     /* --- Portfolio --- */
     .portfolio-value {
         font-size: 1.5rem;
-    }
-
-    .return-panel {
-        flex-direction: column;
-        align-items: flex-start;
-        gap: 0.5rem;
-    }
-
-    .return-panel .return-values {
-        flex-direction: column;
-        align-items: flex-start;
-        gap: 0.25rem;
     }
 
     /* --- Touch Target Improvements --- */

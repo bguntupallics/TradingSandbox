@@ -35,7 +35,7 @@ export async function login(email: string, password: string): Promise<void> {
 }
 
 /**
- * Register a new account. Does NOT auto-login — user must verify email first.
+ * Register a new account.
  */
 export async function register(
     email: string,
@@ -98,15 +98,3 @@ export async function completeProfile(username: string): Promise<void> {
     }
 }
 
-export async function resendVerification(email: string): Promise<void> {
-    const res = await fetch(`${API_BASE}/api/auth/resend-verification`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ email }),
-    });
-    if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
-        throw new Error(body.error || 'Failed to resend verification email');
-    }
-}

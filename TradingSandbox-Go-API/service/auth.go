@@ -33,11 +33,6 @@ func (s *AuthService) Login(ctx context.Context, email, password string) (string
 		return "", ErrBadCredentials
 	}
 
-	role, err := s.roleRepo.FindByName(ctx, "")
-	if err == nil && role == nil {
-		// fallback: load role by ID
-	}
-
 	roleName := s.getRoleName(ctx, user.RoleID)
 	token, err := s.jwt.GenerateToken(user.Username, []string{roleName})
 	if err != nil {

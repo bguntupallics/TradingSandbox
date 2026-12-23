@@ -7,13 +7,12 @@ Covers:
   - Latest trade endpoint (success, API failure, request exception)
   - API key authentication (invalid key, missing key)
   - Bars endpoint (success with all timeframes, invalid date, invalid timeframe, internal error)
-  - Market cap endpoint (success, data not available)
   - Market status endpoint (success, API failure, request exception)
-  - Pydantic model validation for SimplifiedTrade, BarData, MarketCapResponse, MarketStatus
+  - Pydantic model validation for SimplifiedTrade, BarData, MarketStatus
 """
 
 import os
-from datetime import datetime, timezone
+from datetime import datetime
 
 import pytest
 import requests
@@ -24,7 +23,6 @@ from pydantic import ValidationError
 import src.api as api_module
 from src.api import (
     BarData,
-    MarketCapResponse,
     MarketStatus,
     SimplifiedTrade,
     StockSuggestion,
@@ -60,13 +58,6 @@ class DummyBarsResult:
 
     def __init__(self, data):
         self.data = data
-
-
-class DummyTicker:
-    """Stand-in for ``yfinance.Ticker``."""
-
-    def __init__(self, info_dict):
-        self.info = info_dict
 
 
 # Reusable sample payloads ------------------------------------------------
@@ -254,10 +245,6 @@ class TestAPIKeyAuth:
         resp = client.get("/bars/AAPL?start_date=2025-01-01&end_date=2025-01-31")
         assert resp.status_code == 403
 
-    def test_missing_key_on_market_cap(self):
-        resp = client.get("/market-cap/AAPL")
-        assert resp.status_code == 403
-
     def test_missing_key_on_market_status(self):
         resp = client.get("/market-status")
         assert resp.status_code == 403
@@ -422,106 +409,7 @@ class TestBarsEndpoint:
 
 
 # ===========================================================================
-# 6. Market cap endpoint
-# ===========================================================================
-
-class TestMarketCap:
-    def test_success(self, monkeypatch):
-        info = {
-            "marketCap": 3_000_000_000_000,
-            "currency": "USD",
-            "regularMarketPrice": 195.50,
-        }
-        monkeypatch.setattr(
-            api_module.yf, "Ticker",
-            lambda symbol: DummyTicker(info),
-        )
-        resp = client.get("/market-cap/AAPL", headers=AUTH_HEADER)
-        assert resp.status_code == 200
-        body = resp.json()
-        assert body["symbol"] == "AAPL"
-        assert body["market_cap"] == 3_000_000_000_000
-        assert body["currency"] == "USD"
-        assert "timestamp" in body
-
-    def test_success_with_lowercase_symbol(self, monkeypatch):
-        """The endpoint upper-cases the symbol, so ``aapl`` should work."""
-        info = {
-            "marketCap": 2_500_000_000_000,
-            "currency": "USD",
-            "regularMarketPrice": 190.0,
-        }
-        monkeypatch.setattr(
-            api_module.yf, "Ticker",
-            lambda symbol: DummyTicker(info),
-        )
-        resp = client.get("/market-cap/aapl", headers=AUTH_HEADER)
-        assert resp.status_code == 200
-        assert resp.json()["symbol"] == "AAPL"
-
-    def test_success_with_previous_close_fallback(self, monkeypatch):
-        """If regularMarketPrice is missing, previousClose should be used."""
-        info = {
-            "marketCap": 1_000_000_000,
-            "currency": "EUR",
-            "previousClose": 42.0,
-        }
-        monkeypatch.setattr(
-            api_module.yf, "Ticker",
-            lambda symbol: DummyTicker(info),
-        )
-        resp = client.get("/market-cap/SAP", headers=AUTH_HEADER)
-        assert resp.status_code == 200
-        assert resp.json()["currency"] == "EUR"
-
-    def test_currency_defaults_to_usd(self, monkeypatch):
-        """When yfinance does not return a currency field, it should default to USD."""
-        info = {
-            "marketCap": 500_000_000,
-            "regularMarketPrice": 25.0,
-        }
-        monkeypatch.setattr(
-            api_module.yf, "Ticker",
-            lambda symbol: DummyTicker(info),
-        )
-        resp = client.get("/market-cap/XYZ", headers=AUTH_HEADER)
-        assert resp.status_code == 200
-        assert resp.json()["currency"] == "USD"
-
-    def test_data_not_available_no_market_cap(self, monkeypatch):
-        """404 when marketCap is None."""
-        info = {"currency": "USD", "regularMarketPrice": 100.0}
-        monkeypatch.setattr(
-            api_module.yf, "Ticker",
-            lambda symbol: DummyTicker(info),
-        )
-        resp = client.get("/market-cap/FAKE", headers=AUTH_HEADER)
-        assert resp.status_code == 404
-        assert "Data not available" in resp.json()["detail"]
-
-    def test_data_not_available_no_price(self, monkeypatch):
-        """404 when neither regularMarketPrice nor previousClose exist."""
-        info = {"marketCap": 1_000_000}
-        monkeypatch.setattr(
-            api_module.yf, "Ticker",
-            lambda symbol: DummyTicker(info),
-        )
-        resp = client.get("/market-cap/FAKE", headers=AUTH_HEADER)
-        assert resp.status_code == 404
-        assert "Data not available" in resp.json()["detail"]
-
-    def test_data_not_available_empty_info(self, monkeypatch):
-        """404 when info dict is empty."""
-        monkeypatch.setattr(
-            api_module.yf, "Ticker",
-            lambda symbol: DummyTicker({}),
-        )
-        resp = client.get("/market-cap/NOPE", headers=AUTH_HEADER)
-        assert resp.status_code == 404
-
-
-# ===========================================================================
-# 7. Market status endpoint
+# 6. Market status endpoint
 # ===========================================================================
 
 class TestMarketStatus:
@@ -717,75 +605,7 @@ class TestBarDataModel:
 
 
 # ===========================================================================
-# 10. Pydantic model validation -- MarketCapResponse
-# ===========================================================================
-
-class TestMarketCapResponseModel:
-    def test_create_market_cap_response(self):
-        mcr = MarketCapResponse(
-            symbol="AAPL",
-            market_cap=3_000_000_000_000,
-            currency="USD",
-            timestamp="2025-07-01T12:00:00Z",
-        )
-        assert mcr.symbol == "AAPL"
-        assert mcr.market_cap == 3_000_000_000_000
-        assert mcr.currency == "USD"
-
-    def test_missing_symbol_raises(self):
-        with pytest.raises(ValidationError):
-            MarketCapResponse(
-                market_cap=1_000_000,
-                currency="USD",
-                timestamp="2025-01-01T00:00:00Z",
-            )
-
-    def test_missing_market_cap_raises(self):
-        with pytest.raises(ValidationError):
-            MarketCapResponse(
-                symbol="AAPL",
-                currency="USD",
-                timestamp="2025-01-01T00:00:00Z",
-            )
-
-    def test_missing_currency_raises(self):
-        with pytest.raises(ValidationError):
-            MarketCapResponse(
-                symbol="AAPL",
-                market_cap=1_000_000,
-                timestamp="2025-01-01T00:00:00Z",
-            )
-
-    def test_missing_timestamp_raises(self):
-        with pytest.raises(ValidationError):
-            MarketCapResponse(
-                symbol="AAPL",
-                market_cap=1_000_000,
-                currency="USD",
-            )
-
-    def test_market_cap_float(self):
-        mcr = MarketCapResponse(
-            symbol="TSLA",
-            market_cap=800_500_000_000.50,
-            currency="USD",
-            timestamp=datetime.now(timezone.utc),
-        )
-        assert isinstance(mcr.market_cap, float)
-
-    def test_timestamp_accepts_datetime_object(self):
-        now = datetime.now(timezone.utc)
-        mcr = MarketCapResponse(
-            symbol="X",
-            market_cap=100.0,
-            currency="USD",
-            timestamp=now,
-        )
-        assert mcr.timestamp == now
-
-
-# ===========================================================================
-# 11. Pydantic model validation -- MarketStatus
+# 10. Pydantic model validation -- MarketStatus
 # ===========================================================================
 
 class TestMarketStatusModel:

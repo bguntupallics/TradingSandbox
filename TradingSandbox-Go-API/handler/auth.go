@@ -3,7 +3,6 @@ package handler
 import (
 	"errors"
 	"net/http"
-	"net/url"
 
 	"github.com/bhargavguntupalli/tradingsandbox-go-api/auth"
 	"github.com/bhargavguntupalli/tradingsandbox-go-api/dto"
@@ -58,7 +57,7 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	respondMessage(w, http.StatusOK, "Registration successful. Please check your email to verify your account.")
+	respondMessage(w, http.StatusOK, "Registration successful")
 }
 
 func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
@@ -96,42 +95,6 @@ func (h *AuthHandler) Me(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	respondJSON(w, http.StatusOK, user)
-}
-
-func (h *AuthHandler) VerifyEmail(w http.ResponseWriter, r *http.Request) {
-	token := r.URL.Query().Get("token")
-	if token == "" {
-		http.Redirect(w, r, h.frontendURL+"/login?error="+url.QueryEscape("Missing verification token"), http.StatusFound)
-		return
-	}
-
-	if err := h.userSvc.VerifyEmail(r.Context(), token); err != nil {
-		http.Redirect(w, r, h.frontendURL+"/login?error="+url.QueryEscape(err.Error()), http.StatusFound)
-		return
-	}
-
-	http.Redirect(w, r, h.frontendURL+"/login?verified=true", http.StatusFound)
-}
-
-func (h *AuthHandler) ResendVerification(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Email string `json:"email"`
-	}
-	if err := decodeJSON(r, &req); err != nil || req.Email == "" {
-		respondError(w, http.StatusBadRequest, "Email is required")
-		return
-	}
-
-	if err := h.userSvc.ResendVerification(r.Context(), req.Email); err != nil {
-		if errors.Is(err, service.ErrNotFound) || errors.Is(err, service.ErrInvalidArgument) {
-			respondJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-		} else {
-			respondError(w, http.StatusInternalServerError, "Failed to resend verification")
-		}
-		return
-	}
-
-	respondMessage(w, http.StatusOK, "Verification email sent")
 }
 
 func (h *AuthHandler) ForgotPassword(w http.ResponseWriter, r *http.Request) {

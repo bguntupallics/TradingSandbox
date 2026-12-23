@@ -98,12 +98,6 @@ func (r *UserRepo) UpdateTx(ctx context.Context, tx *sqlx.Tx, u *model.User) err
 	return err
 }
 
-func (r *UserRepo) DeleteUnverifiedByEmail(ctx context.Context, email string) error {
-	_, err := r.db.ExecContext(ctx,
-		`DELETE FROM users WHERE email = $1 AND email_verified = false`, email)
-	return err
-}
-
 func (r *UserRepo) FindByID(ctx context.Context, id int64) (*model.User, error) {
 	var u model.User
 	err := r.db.GetContext(ctx, &u, `SELECT * FROM users WHERE id = $1`, id)

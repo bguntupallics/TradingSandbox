@@ -48,13 +48,6 @@ func handleServiceError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, service.ErrBadCredentials):
 		slog.Warn("bad credentials", "method", method, "path", path, "user", user)
 		respondError(w, http.StatusUnauthorized, "Invalid email or password")
-	case errors.Is(err, service.ErrEmailNotVerified):
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusForbidden)
-		json.NewEncoder(w).Encode(map[string]string{
-			"error": "Email not verified",
-			"code":  "EMAIL_NOT_VERIFIED",
-		})
 	case errors.Is(err, service.ErrInsufficientFunds):
 		respondError(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, service.ErrInsufficientShares):

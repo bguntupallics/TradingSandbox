@@ -40,24 +40,6 @@ func JWTAuth(jwtMgr *auth.JWTManager) func(http.Handler) http.Handler {
 	}
 }
 
-// OptionalJWTAuth is like JWTAuth but doesn't block unauthenticated requests.
-func OptionalJWTAuth(jwtMgr *auth.JWTManager) func(http.Handler) http.Handler {
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			token := resolveToken(r)
-			if token != "" {
-				claims, err := jwtMgr.ValidateToken(token)
-				if err == nil {
-					ctx := context.WithValue(r.Context(), UsernameKey, claims.Username)
-					ctx = context.WithValue(ctx, RolesKey, claims.Roles)
-					r = r.WithContext(ctx)
-				}
-			}
-			next.ServeHTTP(w, r)
-		})
-	}
-}
-
 func resolveToken(r *http.Request) string {
 	// 1. Try cookie first
 	if cookie, err := r.Cookie(auth.JWTCookieName); err == nil {

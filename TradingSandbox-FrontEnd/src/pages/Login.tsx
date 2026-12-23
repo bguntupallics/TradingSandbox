@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate, useLocation, Link, useSearchParams, Navigate } from 'react-router-dom';
-import { login, resendVerification, GOOGLE_LOGIN_URL } from '../services/auth';
+import { login, GOOGLE_LOGIN_URL } from '../services/auth';
 import { getErrorMessage } from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
 
@@ -9,8 +9,6 @@ export default function Login() {
     const [password, setPassword] = useState('');
     const [error, setError] = useState<string | null>(null);
     const [isSubmitting, setIsSubmitting] = useState(false);
-    const [showResend, setShowResend] = useState(false);
-    const [resendSuccess, setResendSuccess] = useState(false);
 
     const navigate = useNavigate();
     const location = useLocation() as { state?: { from?: string } };
@@ -18,8 +16,6 @@ export default function Login() {
     const { user, refreshAuth } = useAuth();
     const [searchParams] = useSearchParams();
 
-    const verified = searchParams.get('verified') === 'true';
-    const registered = searchParams.get('registered') === 'true';
     const oauthError = searchParams.get('error');
 
     // If already logged in, redirect
@@ -30,8 +26,6 @@ export default function Login() {
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
         setError(null);
-        setShowResend(false);
-        setResendSuccess(false);
         setIsSubmitting(true);
         try {
             await login(email, password);
@@ -39,23 +33,9 @@ export default function Login() {
             navigate(from, { replace: true });
         } catch (err) {
             const msg = getErrorMessage(err);
-            if (msg === 'Email not verified') {
-                setError('Your email is not verified yet. Please check your inbox.');
-                setShowResend(true);
-            } else {
-                setError(msg || 'Invalid email or password');
-            }
+            setError(msg || 'Invalid email or password');
         } finally {
             setIsSubmitting(false);
-        }
-    };
-
-    const handleResend = async () => {
-        try {
-            await resendVerification(email);
-            setResendSuccess(true);
-        } catch (err) {
-            setError(getErrorMessage(err));
         }
     };
 
@@ -63,18 +43,6 @@ export default function Login() {
         <div className="auth-page">
             <div className="auth-card">
                 <h1>Login</h1>
-
-                {verified && (
-                    <div className="auth-alert success">
-                        Email verified successfully! You can now log in.
-                    </div>
-                )}
-
-                {registered && (
-                    <div className="auth-alert success">
-                        Account created! Please check your email to verify your account, then log in.
-                    </div>
-                )}
 
                 {oauthError && <div className="auth-alert error">{oauthError}</div>}
                 {error && (
@@ -85,21 +53,6 @@ export default function Login() {
                                 Don't have an account? <Link to="/register" style={{ color: 'inherit', textDecoration: 'underline' }}>Register here</Link>
                             </span>
                         )}
-                    </div>
-                )}
-
-                {showResend && !resendSuccess && (
-                    <button
-                        type="button"
-                        onClick={handleResend}
-                        className="resend-link"
-                    >
-                        Resend verification email
-                    </button>
-                )}
-                {resendSuccess && (
-                    <div className="auth-alert success">
-                        Verification email sent! Check your inbox.
                     </div>
                 )}
 
