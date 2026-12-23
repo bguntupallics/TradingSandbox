@@ -308,7 +308,11 @@ button:disabled {
 .navbar-logo img {
     height: 28px;
     width: auto;
-    transition: opacity var(--transition);
+    filter: invert(1);
+    transition: opacity var(--transition), filter var(--transition);
+}
+.dark .navbar-logo img {
+    filter: invert(0);
 }
 .navbar-logo img:hover {
     opacity: 0.8;
