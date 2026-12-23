@@ -137,8 +137,9 @@ func main() {
 
 	wsHandler := handler.NewWSHandler(priceHub, jwtMgr)
 
-	// Initialize rate limiter
+	// Initialize rate limiters
 	rateLimiter := middleware.NewRateLimiter(cfg.RateLimitMaxRequests, cfg.RateLimitWindowMs, cfg.TrustProxy)
+	userRateLimiter := middleware.NewUserRateLimiter(cfg.UserRateLimitMaxRequests, cfg.UserRateLimitWindowMs)
 
 	// Build router
 	r := chi.NewRouter()
@@ -183,6 +184,7 @@ func main() {
 	// Protected API routes
 	r.Group(func(r chi.Router) {
 		r.Use(middleware.JWTAuth(jwtMgr))
+		r.Use(userRateLimiter.Handler)
 
 		// Account
 		r.Get("/api/account", accountHandler.GetProfile)

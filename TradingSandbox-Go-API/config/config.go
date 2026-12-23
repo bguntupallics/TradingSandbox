@@ -55,9 +55,13 @@ type Config struct {
 	GoogleClientID     string `env:"GOOGLE_CLIENT_ID" envDefault:""`
 	GoogleClientSecret string `env:"GOOGLE_CLIENT_SECRET" envDefault:""`
 
-	// Rate limiting
+	// Rate limiting (IP-based, for auth endpoints)
 	RateLimitMaxRequests int   `env:"RATE_LIMIT_MAX_REQUESTS" envDefault:"10"`
 	RateLimitWindowMs    int64 `env:"RATE_LIMIT_WINDOW_MS" envDefault:"60000"`
+
+	// Rate limiting (per-user, for authenticated endpoints)
+	UserRateLimitMaxRequests int   `env:"USER_RATE_LIMIT_MAX_REQUESTS" envDefault:"60"`
+	UserRateLimitWindowMs    int64 `env:"USER_RATE_LIMIT_WINDOW_MS" envDefault:"60000"`
 
 	// CORS
 	CORSAllowedOrigins []string `env:"CORS_ALLOWED_ORIGINS" envSeparator:"," envDefault:"http://localhost:5173,http://127.0.0.1:5173"`

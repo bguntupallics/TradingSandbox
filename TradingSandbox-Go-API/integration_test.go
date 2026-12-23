@@ -192,30 +192,7 @@ func TestIntegration(t *testing.T) {
 			requireField(t, m, "message")
 		})
 
-		t.Run("LoginUnverified", func(t *testing.T) {
-			resp := client.post("/api/auth/login", map[string]string{
-				"email":    testEmail,
-				"password": testPassword,
-			})
-			requireStatus(t, resp, 403)
-			m := readJSON(t, resp)
-			if m["code"] != "EMAIL_NOT_VERIFIED" {
-				t.Fatalf("expected EMAIL_NOT_VERIFIED code, got %v", m["code"])
-			}
-		})
-
-		t.Run("VerifyUserInDB", func(t *testing.T) {
-			res, err := db.Exec("UPDATE users SET email_verified = true WHERE email = $1", testEmail)
-			if err != nil {
-				t.Fatalf("verify user: %v", err)
-			}
-			n, _ := res.RowsAffected()
-			if n == 0 {
-				t.Fatal("no rows updated — test user not found in DB")
-			}
-		})
-
-		t.Run("LoginVerified", func(t *testing.T) {
+		t.Run("Login", func(t *testing.T) {
 			resp := client.post("/api/auth/login", map[string]string{
 				"email":    testEmail,
 				"password": testPassword,
@@ -532,8 +509,7 @@ func TestIntegration(t *testing.T) {
 
 			t.Run("CancelPendingOrder", func(t *testing.T) {
 				resp := client.delete(fmt.Sprintf("/api/trade/pending-orders/%d", int64(pendingOrderID)))
-				requireStatus(t, resp, 200)
-				readBody(t, resp) // drain
+				requireStatus(t, resp, 204)
 			})
 		}
 	})

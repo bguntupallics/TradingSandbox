@@ -11,18 +11,19 @@ import (
 )
 
 const (
-	pollInterval = 5 * time.Second
-	maxSymbols   = 15
+	pollInterval    = 5 * time.Second
+	maxSymbols      = 15
+	maxConnsPerUser = 3
 )
 
 // Hub maintains the set of active clients and broadcasts price updates.
 type Hub struct {
 	clients    map[*Client]bool
-	register   chan *Client
 	unregister chan *Client
 
 	mu         sync.RWMutex
 	lastPrices map[string]float64
+	userConns  map[string]int
 
 	priceSvc *service.PriceService
 }
@@ -30,16 +31,30 @@ type Hub struct {
 func NewHub(priceSvc *service.PriceService) *Hub {
 	return &Hub{
 		clients:    make(map[*Client]bool),
-		register:   make(chan *Client),
 		unregister: make(chan *Client),
 		lastPrices: make(map[string]float64),
+		userConns:  make(map[string]int),
 		priceSvc:   priceSvc,
 	}
 }
 
-// Register returns the register channel for adding clients.
-func (h *Hub) Register() chan<- *Client {
-	return h.register
+// TryRegister attempts to register a client, enforcing per-user connection limits.
+// Returns true if the client was accepted, false if the user has too many connections.
+func (h *Hub) TryRegister(client *Client) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	if client.UserID != "" && h.userConns[client.UserID] >= maxConnsPerUser {
+		slog.Warn("ws connection limit exceeded", "user", client.UserID, "limit", maxConnsPerUser)
+		return false
+	}
+
+	h.clients[client] = true
+	if client.UserID != "" {
+		h.userConns[client.UserID]++
+	}
+	slog.Info("ws client connected", "user", client.UserID, "total", len(h.clients))
+	return true
 }
 
 // Run starts the hub's main loop. Cancel the context to stop it.
@@ -58,20 +73,20 @@ func (h *Hub) Run(ctx context.Context) {
 			h.mu.Unlock()
 			return
 
-		case client := <-h.register:
-			h.mu.Lock()
-			h.clients[client] = true
-			h.mu.Unlock()
-			slog.Info("ws client connected", "total", len(h.clients))
-
 		case client := <-h.unregister:
 			h.mu.Lock()
 			if _, ok := h.clients[client]; ok {
 				close(client.send)
 				delete(h.clients, client)
+				if client.UserID != "" {
+					h.userConns[client.UserID]--
+					if h.userConns[client.UserID] <= 0 {
+						delete(h.userConns, client.UserID)
+					}
+				}
 			}
 			h.mu.Unlock()
-			slog.Info("ws client disconnected", "total", len(h.clients))
+			slog.Info("ws client disconnected", "user", client.UserID, "total", len(h.clients))
 
 		case <-ticker.C:
 			h.pollAndBroadcast(ctx)

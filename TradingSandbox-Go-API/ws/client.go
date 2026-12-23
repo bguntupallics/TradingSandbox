@@ -11,28 +11,31 @@ import (
 )
 
 const (
-	writeWait      = 10 * time.Second
-	pongWait       = 60 * time.Second
-	pingPeriod     = (pongWait * 9) / 10
-	sendBufferSize = 64
-	maxMessageSize = 512 // client messages are small JSON
+	writeWait                 = 10 * time.Second
+	pongWait                  = 60 * time.Second
+	pingPeriod                = (pongWait * 9) / 10
+	sendBufferSize            = 64
+	maxMessageSize            = 512 // client messages are small JSON
+	maxSubscriptionsPerClient = 10
 )
 
 // Client wraps a single WebSocket connection.
 type Client struct {
-	hub  *Hub
-	conn *websocket.Conn
-	send chan []byte
+	hub    *Hub
+	conn   *websocket.Conn
+	send   chan []byte
+	UserID string
 
-	mu          sync.RWMutex
+	mu            sync.RWMutex
 	subscriptions map[string]bool
 }
 
-func NewClient(hub *Hub, conn *websocket.Conn) *Client {
+func NewClient(hub *Hub, conn *websocket.Conn, userID string) *Client {
 	return &Client{
 		hub:           hub,
 		conn:          conn,
 		send:          make(chan []byte, sendBufferSize),
+		UserID:        userID,
 		subscriptions: make(map[string]bool),
 	}
 }
@@ -72,8 +75,12 @@ func (c *Client) ReadPump() {
 			for _, sym := range msg.Symbols {
 				s := strings.ToUpper(strings.TrimSpace(sym))
 				if s != "" {
+					if len(c.subscriptions) >= maxSubscriptionsPerClient && !c.subscriptions[s] {
+						slog.Warn("ws subscription limit reached", "user", c.UserID, "limit", maxSubscriptionsPerClient)
+						break
+					}
 					c.subscriptions[s] = true
-					slog.Info("ws subscribe", "symbol", s)
+					slog.Info("ws subscribe", "symbol", s, "user", c.UserID)
 				}
 			}
 			c.mu.Unlock()

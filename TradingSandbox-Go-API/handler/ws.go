@@ -45,12 +45,14 @@ func (h *WSHandler) HandleConnect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	_, err := h.jwtMgr.ValidateToken(token)
+	claims, err := h.jwtMgr.ValidateToken(token)
 	if err != nil {
 		slog.Warn("ws auth failed", "err", err)
 		http.Error(w, `{"error":"unauthorized"}`, http.StatusUnauthorized)
 		return
 	}
+
+	username := claims.Username
 
 	conn, err := upgrader.Upgrade(w, r, nil)
 	if err != nil {
@@ -58,8 +60,13 @@ func (h *WSHandler) HandleConnect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	client := ws.NewClient(h.hub, conn)
-	h.hub.Register() <- client
+	client := ws.NewClient(h.hub, conn, username)
+	if !h.hub.TryRegister(client) {
+		conn.WriteMessage(websocket.CloseMessage,
+			websocket.FormatCloseMessage(websocket.ClosePolicyViolation, "too many connections"))
+		conn.Close()
+		return
+	}
 
 	go client.WritePump()
 	go client.ReadPump()
