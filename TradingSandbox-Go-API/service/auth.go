@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 	"fmt"
-	"strings"
 
 	"github.com/bhargavguntupalli/tradingsandbox-go-api/auth"
 	"github.com/bhargavguntupalli/tradingsandbox-go-api/model"
@@ -14,15 +13,20 @@ type AuthService struct {
 	userRepo *repo.UserRepo
 	roleRepo *repo.RoleRepo
 	jwt      *auth.JWTManager
+	limiter  *AttemptLimiter
 }
 
-func NewAuthService(userRepo *repo.UserRepo, roleRepo *repo.RoleRepo, jwt *auth.JWTManager) *AuthService {
-	return &AuthService{userRepo: userRepo, roleRepo: roleRepo, jwt: jwt}
+func NewAuthService(userRepo *repo.UserRepo, roleRepo *repo.RoleRepo, jwt *auth.JWTManager, limiter *AttemptLimiter) *AuthService {
+	return &AuthService{userRepo: userRepo, roleRepo: roleRepo, jwt: jwt, limiter: limiter}
 }
 
 // Login authenticates by email + password and returns a JWT token string.
 func (s *AuthService) Login(ctx context.Context, email, password string) (string, error) {
-	user, err := s.userRepo.FindByEmail(ctx, strings.ToLower(strings.TrimSpace(email)))
+	email = normalizeEmail(email)
+	if err := s.limiter.Begin(email); err != nil {
+		return "", err
+	}
+	user, err := s.userRepo.FindByEmail(ctx, email)
 	if err != nil {
 		return "", fmt.Errorf("finding user: %w", err)
 	}
@@ -33,6 +37,8 @@ func (s *AuthService) Login(ctx context.Context, email, password string) (string
 	if user.Password == nil || !auth.CheckPassword(*user.Password, password) {
 		return "", ErrBadCredentials
 	}
+
+	s.limiter.Succeed(email)
 
 	roleName := s.getRoleName(ctx, user.RoleID)
 	token, err := s.jwt.GenerateToken(user.Username, []string{roleName})

@@ -4,6 +4,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
 import { Pencil } from 'lucide-react';
 import { ThemeToggle } from '../components/ThemeToggle';
+import PasswordSettings from '../components/PasswordSettings';
 
 interface Account {
     username: string;
@@ -11,6 +12,7 @@ interface Account {
     firstName: string;
     lastName: string;
     cashBalance: number;
+    hasPassword: boolean;
 }
 
 export default function AccountPage() {
@@ -196,6 +198,8 @@ export default function AccountPage() {
                     )}
                 </div>
             )}
+
+            {account?.hasPassword && !loading && !isEditing && <PasswordSettings />}
 
             {account && !loading && (
                 <div className="mobile-theme-toggle">

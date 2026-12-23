@@ -59,7 +59,7 @@ func main() {
 	watchlistRepo := repo.NewWatchlistRepo(database)
 	dailyPriceRepo := repo.NewDailyPriceRepo(database)
 	stockSplitRepo := repo.NewStockSplitRepo(database)
-	passwordTokenRepo := repo.NewPasswordResetTokenRepo(database)
+	recoveryCodeRepo := repo.NewRecoveryCodeRepo(database)
 	searchHistoryRepo := repo.NewSearchHistoryRepo(database)
 
 	// Seed data
@@ -80,6 +80,12 @@ func main() {
 	// Ensure session_revocations table exists
 	if err := userRepo.EnsureSessionTable(ctx); err != nil {
 		slog.Error("failed to ensure session_revocations table", "err", err)
+		os.Exit(1)
+	}
+
+	// Ensure recovery_codes table exists
+	if err := recoveryCodeRepo.EnsureTable(ctx); err != nil {
+		slog.Error("failed to ensure recovery_codes table", "err", err)
 		os.Exit(1)
 	}
 
@@ -111,13 +117,14 @@ func main() {
 	}
 
 	// Initialize services
-	emailSvc := service.NewConsoleEmailService()
+	attemptLimiter := service.NewAttemptLimiter()
+	passwordChecker := service.NewPasswordChecker("https://api.pwnedpasswords.com")
 	priceSvc := service.NewPriceService(cfg.FastAPIBaseURL, cfg.FastAPIAccessKey, dailyPriceRepo)
 	notifSvc := service.NewNotificationService(notifRepo, userRepo)
 	snapshotSvc := service.NewSnapshotService(snapshotRepo, userRepo, tradeRepo, priceSvc)
-	userSvc := service.NewUserService(userRepo, roleRepo, passwordTokenRepo, snapshotRepo, notifRepo, emailSvc)
+	userSvc := service.NewUserService(userRepo, roleRepo, recoveryCodeRepo, snapshotRepo, notifRepo, attemptLimiter, passwordChecker)
 	searchHistorySvc := service.NewSearchHistoryService(searchHistoryRepo, userRepo)
-	authSvc := service.NewAuthService(userRepo, roleRepo, jwtMgr)
+	authSvc := service.NewAuthService(userRepo, roleRepo, jwtMgr, attemptLimiter)
 	tradingSvc := service.NewTradingService(userRepo, tradeRepo, holdingRepo, pendingOrderRepo, notifRepo, priceSvc, snapshotSvc)
 	splitSvc := service.NewSplitService(holdingRepo, tradeRepo, pendingOrderRepo, stockSplitRepo, notifRepo, dailyPriceRepo, userRepo, snapshotRepo, priceSvc)
 	watchlistSvc := service.NewWatchlistService(watchlistRepo, userRepo, priceSvc)
@@ -181,8 +188,7 @@ func main() {
 		r.Post("/login", authHandler.Login)
 		r.Post("/login/", authHandler.Login)
 		r.Post("/logout", authHandler.Logout)
-		r.Post("/forgot-password", authHandler.ForgotPassword)
-		r.Post("/reset-password", authHandler.ResetPassword)
+		r.Post("/recover", authHandler.RecoverAccount)
 	})
 
 	// Protected API routes
@@ -205,6 +211,9 @@ func main() {
 		r.Post("/api/account/change-theme", accountHandler.ChangeTheme)
 		r.Post("/api/account/complete-profile", accountHandler.CompleteProfile)
 		r.Post("/api/account/reset", accountHandler.ResetAccount)
+		r.Post("/api/account/change-password", accountHandler.ChangePassword)
+		r.Get("/api/account/recovery-codes", accountHandler.CountRecoveryCodes)
+		r.Post("/api/account/recovery-codes", accountHandler.RegenerateRecoveryCodes)
 
 		// Trade
 		r.Post("/api/trade/execute", tradeHandler.ExecuteTrade)

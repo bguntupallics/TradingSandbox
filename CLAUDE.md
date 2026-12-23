@@ -28,6 +28,7 @@ Individual: `make run-api`, `make run-frontend`, `make run-data`
 - **Layout:** `handler/` (HTTP) → `service/` (business logic) → `repo/` (SQL) → `model/` (structs)
 - **DTOs:** `dto/` for request/response types, separate from `model/`
 - **Auth:** JWT cookies, middleware in `middleware/jwt.go`
+- **Account recovery:** no email is ever sent. Users recover with Google sign-in or one-time recovery codes (`service/credentials.go`). Linking Google removes the password, codes and sessions, because emails are never verified
 - **WebSocket:** `ws/` hub for live price streaming
 - **Scheduler:** `scheduler/scheduler.go` — cron jobs (snapshots at 4:30 PM ET Mon-Fri, pending order processing, stock split checks)
 - **Config:** `.env` file loaded by `config/config.go`
@@ -83,8 +84,7 @@ Individual: `make run-api`, `make run-frontend`, `make run-data`
 - **Production compose:** `docker-compose -f docker-compose.prod.yml -f docker-compose.cloudwatch.yml up -d`
 - **Frontend:** served via Nginx on port 80 (container port 3000 → 80), Vite builds at image build time with `VITE_API_BASE_URL` arg
 - **Internal networking:** API (8080), DataAcquisition (8000), PostgreSQL (5432) all bound to 127.0.0.1 — only frontend is public-facing
-- **Nginx:** reverse proxy on EC2, routes `/api/` → API:8080, `/ws/` → WebSocket upgrade, `/` → frontend:3000
-- **Crons on EC2:** health watchdog (every minute), canary monitor (hourly → CloudWatch), DB backup (daily 4 AM UTC), disk cleanup (weekly Sunday 3 AM UTC)
+- **Host config:** nginx (`infrastructure/nginx/`) and cron jobs (`infrastructure/cron/`) are installed on every deploy by `infrastructure/setup-host.sh`. Never edit them on the server. See `infrastructure/README.md`
 - **Tracking deploys:** `gh run list` to check GitHub Actions status
 
 ## Portfolio History

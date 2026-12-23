@@ -1553,3 +1553,33 @@ button:disabled {
         gap: 0.5rem;
     }
 }
+
+/* Recovery codes */
+.recovery-codes-intro {
+    margin-bottom: 1rem;
+    font-size: 0.9rem;
+}
+.recovery-codes {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+    gap: 0.5rem;
+    margin: 0 0 1rem;
+    padding: 1rem;
+    list-style: none;
+    font-family: ui-monospace, monospace;
+    text-align: center;
+    background: var(--bg-page);
+    border-radius: 8px;
+}
+.recovery-codes-copy {
+    width: 100%;
+}
+.recovery-codes-confirm {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 1rem 0;
+}
+.recovery-codes-confirm input {
+    width: auto;
+}

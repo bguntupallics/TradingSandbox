@@ -48,7 +48,8 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.userSvc.RegisterNewUser(r.Context(), req); err != nil {
+	codes, err := h.userSvc.RegisterNewUser(r.Context(), req)
+	if err != nil {
 		if errors.Is(err, service.ErrDuplicate) || errors.Is(err, service.ErrInvalidArgument) {
 			respondJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		} else {
@@ -57,7 +58,7 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	respondMessage(w, http.StatusOK, "Registration successful")
+	respondJSON(w, http.StatusOK, dto.RecoveryCodesDTO{Codes: codes})
 }
 
 func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
@@ -97,42 +98,16 @@ func (h *AuthHandler) Me(w http.ResponseWriter, r *http.Request) {
 	respondJSON(w, http.StatusOK, user)
 }
 
-func (h *AuthHandler) ForgotPassword(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Email string `json:"email"`
-	}
-	if err := decodeJSON(r, &req); err != nil || req.Email == "" {
-		respondError(w, http.StatusBadRequest, "Email is required")
-		return
-	}
-
-	_ = h.userSvc.RequestPasswordReset(r.Context(), req.Email)
-	respondMessage(w, http.StatusOK, "If an account with that email exists, a reset token has been created. Check your notifications after logging in, or contact support.")
-}
-
-func (h *AuthHandler) ResetPassword(w http.ResponseWriter, r *http.Request) {
-	var req dto.ResetPasswordRequest
+// RecoverAccount sets a new password using a recovery code.
+func (h *AuthHandler) RecoverAccount(w http.ResponseWriter, r *http.Request) {
+	var req dto.RecoverAccountRequest
 	if err := decodeJSON(r, &req); err != nil {
 		respondError(w, http.StatusBadRequest, "Invalid request body")
 		return
 	}
-	if req.Token == "" || req.NewPassword == "" {
-		respondError(w, http.StatusBadRequest, "Token and new password are required")
+	if err := h.userSvc.RecoverAccount(r.Context(), req.Email, req.Code, req.NewPassword); err != nil {
+		handleServiceError(w, r, err)
 		return
 	}
-	if len(req.NewPassword) < 8 {
-		respondError(w, http.StatusBadRequest, "Password must be at least 8 characters")
-		return
-	}
-
-	if err := h.userSvc.ResetPassword(r.Context(), req.Token, req.NewPassword); err != nil {
-		if errors.Is(err, service.ErrInvalidArgument) {
-			respondJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-		} else {
-			respondError(w, http.StatusInternalServerError, "Password reset failed")
-		}
-		return
-	}
-
-	respondMessage(w, http.StatusOK, "Password reset successful. You can now log in.")
+	respondMessage(w, http.StatusOK, "Password changed. You can now log in.")
 }

@@ -28,7 +28,7 @@ var (
 	dbDSN   = envOr("TEST_DB_DSN", "postgres://postgres:postgres@localhost:5432/tradingsandbox?sslmode=disable")
 
 	testEmail     = fmt.Sprintf("inttest_%d@test.com", time.Now().UnixNano())
-	testPassword  = "TestPass123!"
+	testPassword  = fmt.Sprintf("Int-Test-%d", time.Now().UnixNano())
 	testFirstName = "IntTest"
 	testLastName  = "User"
 )
@@ -189,7 +189,7 @@ func TestIntegration(t *testing.T) {
 			})
 			requireStatus(t, resp, 200)
 			m := readJSON(t, resp)
-			requireField(t, m, "message")
+			requireField(t, m, "codes")
 		})
 
 		t.Run("Login", func(t *testing.T) {
@@ -687,6 +687,45 @@ func TestIntegration(t *testing.T) {
 	// -----------------------------------------------------------------------
 	// 9. Cleanup
 	// -----------------------------------------------------------------------
+	t.Run("Credentials", func(t *testing.T) {
+		changed, recovered := testPassword+"-changed", testPassword+"-recovered"
+		login := func(password string) int {
+			resp := newTestClient(t).post("/api/auth/login", map[string]string{"email": testEmail, "password": password})
+			defer resp.Body.Close()
+			return resp.StatusCode
+		}
+
+		t.Run("ChangePassword", func(t *testing.T) {
+			other := newTestClient(t)
+			requireStatus(t, other.post("/api/auth/login", map[string]string{"email": testEmail, "password": testPassword}), 200)
+			time.Sleep(1100 * time.Millisecond) // sessions are dated to the second
+
+			requireStatus(t, client.post("/api/account/change-password", map[string]string{"currentPassword": "wrong", "newPassword": changed}), 400)
+			requireStatus(t, client.post("/api/account/change-password", map[string]string{"currentPassword": testPassword, "newPassword": changed}), 200)
+			requireStatus(t, client.get("/api/auth/me"), 200)
+			requireStatus(t, other.get("/api/auth/me"), 401)
+			if got := login(testPassword); got != 401 {
+				t.Fatalf("old password: got %d", got)
+			}
+		})
+
+		t.Run("RecoverAccount", func(t *testing.T) {
+			resp := client.post("/api/account/recovery-codes", map[string]string{"currentPassword": changed})
+			requireStatus(t, resp, 200)
+			codes := readJSON(t, resp)["codes"].([]interface{})
+			recover := map[string]string{"email": testEmail, "code": codes[0].(string), "newPassword": recovered}
+			requireStatus(t, newTestClient(t).post("/api/auth/recover", recover), 200)
+			requireStatus(t, newTestClient(t).post("/api/auth/recover", recover), 400) // codes work once
+			requireStatus(t, client.post("/api/auth/login", map[string]string{"email": testEmail, "password": recovered}), 200)
+
+			resp = client.get("/api/account/recovery-codes")
+			requireStatus(t, resp, 200)
+			if got := readJSON(t, resp)["remaining"]; got != float64(len(codes)-1) {
+				t.Fatalf("remaining = %v, want %d", got, len(codes)-1)
+			}
+		})
+	})
+
 	t.Run("Cleanup", func(t *testing.T) {
 		t.Run("ResetAccount", func(t *testing.T) {
 			resp := client.post("/api/account/reset", nil)
@@ -715,6 +754,7 @@ func TestIntegration(t *testing.T) {
 				"DELETE FROM trades WHERE user_id = $1",
 				"DELETE FROM email_verification_tokens WHERE user_id = $1",
 				"DELETE FROM password_reset_tokens WHERE user_id = $1",
+				"DELETE FROM recovery_codes WHERE user_id = $1",
 				"DELETE FROM users WHERE id = $1",
 			}
 			for _, q := range cleanupQueries {

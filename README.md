@@ -12,7 +12,7 @@ A Robinhood-style paper trading platform where you trade with fake money at real
 - **Watchlist** to track stocks you're interested in
 - **In-app notifications** for trades, queued orders, account events
 - **Google OAuth2** sign-in/sign-up
-- **Password reset** and **account reset** (back to $100k)
+- **Account recovery** with Google sign-in or one-time recovery codes, and **account reset** (back to $100k)
 - **Dark/light mode**
 
 ## Prerequisites

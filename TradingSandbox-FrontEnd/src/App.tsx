@@ -10,7 +10,6 @@ import AccountPage from "./pages/AccountPage.tsx";
 import StockDetailPage from "./pages/StockDetailPage.tsx";
 import NotificationsPage from "./pages/NotificationsPage.tsx";
 import ForgotPasswordPage from "./pages/ForgotPasswordPage.tsx";
-import ResetPasswordPage from "./pages/ResetPasswordPage.tsx";
 import NotFoundPage from "./pages/NotFoundPage.tsx";
 import CompleteProfilePage from "./pages/CompleteProfilePage.tsx";
 import HelpPage from "./pages/HelpPage.tsx";
@@ -27,7 +26,6 @@ export default function App() {
                 </RequireAuth>
             } />
             <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-            <Route path="/reset-password" element={<ResetPasswordPage />} />
             <Route
                 path="/dashboard"
                 element={

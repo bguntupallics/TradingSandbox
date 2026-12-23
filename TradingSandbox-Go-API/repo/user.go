@@ -126,15 +126,11 @@ func (r *UserRepo) SessionActive(ctx context.Context, username string, issuedAt 
 	return active, err
 }
 
-// revokeAccess ends a user's sessions and cancels their password reset tokens.
-// Session issue times are whole seconds, so the cutoff is too.
-func revokeAccess(ctx context.Context, tx *sqlx.Tx, userID int64) error {
-	if _, err := tx.ExecContext(ctx,
+// revokeSessions ends a user's sessions. Session issue times are whole seconds, so the cutoff is too.
+func revokeSessions(ctx context.Context, tx *sqlx.Tx, userID int64) error {
+	_, err := tx.ExecContext(ctx,
 		`INSERT INTO session_revocations (user_id, revoked_at) VALUES ($1, date_trunc('second', now()))
-		 ON CONFLICT (user_id) DO UPDATE SET revoked_at = EXCLUDED.revoked_at`, userID); err != nil {
-		return err
-	}
-	_, err := tx.ExecContext(ctx, `UPDATE password_reset_tokens SET used = true WHERE user_id = $1`, userID)
+		 ON CONFLICT (user_id) DO UPDATE SET revoked_at = EXCLUDED.revoked_at`, userID)
 	return err
 }
 
@@ -153,7 +149,10 @@ func (r *UserRepo) LinkGoogle(ctx context.Context, userID int64, googleID string
 		googleID, userID); err != nil {
 		return err
 	}
-	if err := revokeAccess(ctx, tx, userID); err != nil {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM recovery_codes WHERE user_id = $1`, userID); err != nil {
+		return err
+	}
+	if err := revokeSessions(ctx, tx, userID); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -167,13 +166,17 @@ func (r *UserRepo) ChangePassword(ctx context.Context, userID int64, hash string
 	}
 	defer tx.Rollback()
 
-	if _, err := tx.ExecContext(ctx, `UPDATE users SET password = $1 WHERE id = $2`, hash, userID); err != nil {
-		return err
-	}
-	if err := revokeAccess(ctx, tx, userID); err != nil {
+	if err := changePassword(ctx, tx, userID, hash); err != nil {
 		return err
 	}
 	return tx.Commit()
+}
+
+func changePassword(ctx context.Context, tx *sqlx.Tx, userID int64, hash string) error {
+	if _, err := tx.ExecContext(ctx, `UPDATE users SET password = $1 WHERE id = $2`, hash, userID); err != nil {
+		return err
+	}
+	return revokeSessions(ctx, tx, userID)
 }
 
 // ResetTrading deletes a user's trading data and restores their starting cash.

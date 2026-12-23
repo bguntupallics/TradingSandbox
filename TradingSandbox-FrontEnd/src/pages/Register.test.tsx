@@ -156,8 +156,8 @@ describe('Register page', () => {
         expect(mockRegister).not.toHaveBeenCalled();
     });
 
-    it('calls register and auto-logs in on successful submission', async () => {
-        mockRegister.mockResolvedValue(undefined);
+    it('registers, logs in, and shows recovery codes before the dashboard', async () => {
+        mockRegister.mockResolvedValue(['AAAA-BBBB-CCCC-DDDD']);
         mockLogin.mockResolvedValue(undefined);
         renderRegister();
 
@@ -177,6 +177,15 @@ describe('Register page', () => {
         await waitFor(() => {
             expect(mockLogin).toHaveBeenCalledWith('user@example.com', 'Password1');
         });
+
+        expect(await screen.findByText('AAAA-BBBB-CCCC-DDDD')).toBeInTheDocument();
+        const continueButton = screen.getByRole('button', { name: /continue/i });
+        expect(continueButton).toBeDisabled();
+        expect(mockNavigate).not.toHaveBeenCalled();
+
+        await userEvent.click(screen.getByLabelText(/saved these codes/i));
+        await userEvent.click(continueButton);
+        await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/dashboard', { replace: true }));
     });
 
     it('displays error on failed registration', async () => {

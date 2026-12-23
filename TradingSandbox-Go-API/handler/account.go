@@ -137,3 +137,49 @@ func (h *AccountHandler) ResetAccount(w http.ResponseWriter, r *http.Request) {
 	}
 	respondMessage(w, http.StatusOK, "Account reset successfully. Your balance is now $100,000.00")
 }
+
+// ChangePassword changes the password and signs out every other session.
+func (h *AccountHandler) ChangePassword(w http.ResponseWriter, r *http.Request) {
+	var req dto.ChangePasswordRequest
+	if err := decodeJSON(r, &req); err != nil {
+		respondError(w, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+	username := getUsername(r)
+	if err := h.userSvc.ChangePassword(r.Context(), username, req.CurrentPassword, req.NewPassword); err != nil {
+		handleServiceError(w, r, err)
+		return
+	}
+
+	// That ended this session too, so start a new one
+	token, err := h.authSvc.GenerateTokenForUsername(r.Context(), username)
+	if err != nil {
+		handleServiceError(w, r, err)
+		return
+	}
+	h.cookieMgr.SetJWTCookie(w, token)
+	respondMessage(w, http.StatusOK, "Password changed")
+}
+
+func (h *AccountHandler) CountRecoveryCodes(w http.ResponseWriter, r *http.Request) {
+	count, err := h.userSvc.CountRecoveryCodes(r.Context(), getUsername(r))
+	if err != nil {
+		handleServiceError(w, r, err)
+		return
+	}
+	respondJSON(w, http.StatusOK, map[string]int{"remaining": count})
+}
+
+func (h *AccountHandler) RegenerateRecoveryCodes(w http.ResponseWriter, r *http.Request) {
+	var req dto.RegenerateCodesRequest
+	if err := decodeJSON(r, &req); err != nil {
+		respondError(w, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+	codes, err := h.userSvc.RegenerateRecoveryCodes(r.Context(), getUsername(r), req.CurrentPassword)
+	if err != nil {
+		handleServiceError(w, r, err)
+		return
+	}
+	respondJSON(w, http.StatusOK, dto.RecoveryCodesDTO{Codes: codes})
+}

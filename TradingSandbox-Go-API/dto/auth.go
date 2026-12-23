@@ -12,7 +12,22 @@ type RegisterRequest struct {
 	LastName  string `json:"lastName"`
 }
 
-type ResetPasswordRequest struct {
-	Token       string `json:"token"`
+type RecoverAccountRequest struct {
+	Email       string `json:"email"`
+	Code        string `json:"code"`
 	NewPassword string `json:"newPassword"`
+}
+
+type ChangePasswordRequest struct {
+	CurrentPassword string `json:"currentPassword"`
+	NewPassword     string `json:"newPassword"`
+}
+
+type RegenerateCodesRequest struct {
+	CurrentPassword string `json:"currentPassword"`
+}
+
+// RecoveryCodesDTO carries newly issued codes. They can't be shown again.
+type RecoveryCodesDTO struct {
+	Codes []string `json:"codes"`
 }

@@ -1,4 +1,4 @@
-import { API_BASE } from './api';
+import { API_BASE, fetchApi } from './api';
 
 export interface AuthUser {
     id: number;
@@ -35,14 +35,14 @@ export async function login(email: string, password: string): Promise<void> {
 }
 
 /**
- * Register a new account.
+ * Register a new account. Returns recovery codes, which can't be shown again.
  */
 export async function register(
     email: string,
     password: string,
     firstName: string,
     lastName: string,
-): Promise<void> {
+): Promise<string[]> {
     const res = await fetch(`${API_BASE}/api/auth/register`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -54,6 +54,8 @@ export async function register(
         const msg = body.error || body.errors?.join(', ') || 'Registration failed';
         throw new Error(msg);
     }
+    const body = (await res.json()) as { codes: string[] | null };
+    return body.codes ?? [];
 }
 
 /**
@@ -98,3 +100,38 @@ export async function completeProfile(username: string): Promise<void> {
     }
 }
 
+/**
+ * Set a new password using a recovery code.
+ */
+export async function recoverAccount(email: string, code: string, newPassword: string): Promise<void> {
+    await fetchApi('/api/auth/recover', {
+        method: 'POST',
+        body: JSON.stringify({ email, code, newPassword }),
+    });
+}
+
+/**
+ * Change password. Signs out every other session.
+ */
+export async function changePassword(currentPassword: string, newPassword: string): Promise<void> {
+    await fetchApi('/api/account/change-password', {
+        method: 'POST',
+        body: JSON.stringify({ currentPassword, newPassword }),
+    });
+}
+
+export async function fetchRecoveryCodeCount(): Promise<number> {
+    const { remaining } = await fetchApi<{ remaining: number }>('/api/account/recovery-codes');
+    return remaining;
+}
+
+/**
+ * Replace all recovery codes with new ones, which can't be shown again.
+ */
+export async function regenerateRecoveryCodes(currentPassword: string): Promise<string[]> {
+    const { codes } = await fetchApi<{ codes: string[] }>('/api/account/recovery-codes', {
+        method: 'POST',
+        body: JSON.stringify({ currentPassword }),
+    });
+    return codes;
+}

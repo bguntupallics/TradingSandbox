@@ -2,8 +2,6 @@ package service
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"fmt"
 	"log/slog"
 	"regexp"
@@ -23,65 +21,69 @@ var usernameRegex = regexp.MustCompile(`^[a-zA-Z0-9._-]{3,30}$`)
 var initialBalance = decimal.NewFromFloat(100000.00)
 
 type UserService struct {
-	userRepo          *repo.UserRepo
-	roleRepo          *repo.RoleRepo
-	passwordTokenRepo *repo.PasswordResetTokenRepo
-	snapshotRepo      *repo.PortfolioSnapshotRepo
-	notifRepo         *repo.NotificationRepo
-	emailSvc          EmailService
+	userRepo         *repo.UserRepo
+	roleRepo         *repo.RoleRepo
+	recoveryCodeRepo *repo.RecoveryCodeRepo
+	snapshotRepo     *repo.PortfolioSnapshotRepo
+	notifRepo        *repo.NotificationRepo
+	limiter          *AttemptLimiter
+	passwords        *PasswordChecker
 }
 
 func NewUserService(
 	userRepo *repo.UserRepo,
 	roleRepo *repo.RoleRepo,
-	passwordTokenRepo *repo.PasswordResetTokenRepo,
+	recoveryCodeRepo *repo.RecoveryCodeRepo,
 	snapshotRepo *repo.PortfolioSnapshotRepo,
 	notifRepo *repo.NotificationRepo,
-	emailSvc EmailService,
+	limiter *AttemptLimiter,
+	passwords *PasswordChecker,
 ) *UserService {
 	return &UserService{
-		userRepo:          userRepo,
-		roleRepo:          roleRepo,
-		passwordTokenRepo: passwordTokenRepo,
-		snapshotRepo:      snapshotRepo,
-		notifRepo:         notifRepo,
-		emailSvc:          emailSvc,
+		userRepo:         userRepo,
+		roleRepo:         roleRepo,
+		recoveryCodeRepo: recoveryCodeRepo,
+		snapshotRepo:     snapshotRepo,
+		notifRepo:        notifRepo,
+		limiter:          limiter,
+		passwords:        passwords,
 	}
 }
 
-func (s *UserService) RegisterNewUser(ctx context.Context, req dto.RegisterRequest) error {
-	if req.Password == "" || len(req.Password) < 8 {
-		return fmt.Errorf("%w: password must be at least 8 characters", ErrInvalidArgument)
-	}
-	if req.Email == "" {
-		return fmt.Errorf("%w: email is required", ErrInvalidArgument)
+// RegisterNewUser creates an account and returns its recovery codes.
+func (s *UserService) RegisterNewUser(ctx context.Context, req dto.RegisterRequest) ([]string, error) {
+	email := normalizeEmail(req.Email)
+	base, _, hasDomain := strings.Cut(email, "@")
+	if base == "" || !hasDomain {
+		return nil, inputError("Please enter a valid email address")
 	}
 	if req.FirstName == "" || req.LastName == "" {
-		return fmt.Errorf("%w: first name and last name are required", ErrInvalidArgument)
+		return nil, fmt.Errorf("%w: first name and last name are required", ErrInvalidArgument)
 	}
 
-	email := strings.TrimSpace(strings.ToLower(req.Email))
+	if err := s.passwords.Check(ctx, req.Password); err != nil {
+		return nil, err
+	}
 
 	existing, err := s.userRepo.FindByEmail(ctx, email)
 	if err != nil {
-		return fmt.Errorf("checking email: %w", err)
+		return nil, fmt.Errorf("checking email: %w", err)
 	}
 	if existing != nil {
-		return fmt.Errorf("%w: an account with this email already exists", ErrDuplicate)
+		return nil, fmt.Errorf("%w: an account with this email already exists", ErrDuplicate)
 	}
 
 	// Generate unique username from email prefix
-	base := email[:strings.Index(email, "@")]
 	username := s.ensureUniqueUsername(ctx, base)
 
 	hashed, err := auth.HashPassword(req.Password)
 	if err != nil {
-		return fmt.Errorf("hashing password: %w", err)
+		return nil, fmt.Errorf("hashing password: %w", err)
 	}
 
 	role, err := s.roleRepo.FindByName(ctx, model.RoleUser)
 	if err != nil || role == nil {
-		return fmt.Errorf("ROLE_USER not found")
+		return nil, fmt.Errorf("ROLE_USER not found")
 	}
 
 	user := &model.User{
@@ -99,14 +101,19 @@ func (s *UserService) RegisterNewUser(ctx context.Context, req dto.RegisterReque
 	}
 
 	if err := s.userRepo.Create(ctx, user); err != nil {
-		return fmt.Errorf("creating user: %w", err)
+		return nil, fmt.Errorf("creating user: %w", err)
 	}
 
 	// Seed $100k snapshots for every day going back 5 years so the
 	// portfolio chart shows a clean flat line for all time periods.
 	s.seedFlatHistory(ctx, user.ID)
 
-	return nil
+	codes, err := s.issueRecoveryCodes(ctx, user.ID)
+	if err != nil {
+		// The account works; they can create codes from the Account page
+		slog.Error("failed to issue recovery codes", "userID", user.ID, "err", err)
+	}
+	return codes, nil
 }
 
 func (s *UserService) GetUserDTOByUsername(ctx context.Context, username string) (*dto.UserDTO, error) {
@@ -227,66 +234,6 @@ func (s *UserService) CompleteProfile(ctx context.Context, currentUsername, newU
 	return userToDTO(user), nil
 }
 
-func (s *UserService) RequestPasswordReset(ctx context.Context, email string) error {
-	user, err := s.userRepo.FindByEmail(ctx, strings.TrimSpace(strings.ToLower(email)))
-	if err != nil || user == nil {
-		return nil // Don't reveal if email exists
-	}
-
-	token := generateToken()
-	resetToken := &model.PasswordResetToken{
-		Token:     token,
-		UserID:    user.ID,
-		ExpiresAt: time.Now().Add(1 * time.Hour),
-		Used:      false,
-	}
-	if err := s.passwordTokenRepo.Create(ctx, resetToken); err != nil {
-		return fmt.Errorf("creating reset token: %w", err)
-	}
-
-	// Create notification about the password reset
-	notif := &model.Notification{
-		UserID:    user.ID,
-		Type:      model.NotifPasswordReset,
-		Title:     "Password Reset Requested",
-		Message:   fmt.Sprintf("Your password reset token: %s (expires in 1 hour)", token),
-		IsRead:    false,
-		CreatedAt: time.Now(),
-	}
-	_ = s.notifRepo.Create(ctx, notif)
-
-	_ = s.emailSvc.SendPasswordResetEmail(user.Email, token)
-	return nil
-}
-
-func (s *UserService) ResetPassword(ctx context.Context, tokenStr, newPassword string) error {
-	if len(newPassword) < 8 {
-		return fmt.Errorf("%w: password must be at least 8 characters", ErrInvalidArgument)
-	}
-
-	token, err := s.passwordTokenRepo.FindByToken(ctx, tokenStr)
-	if err != nil || token == nil {
-		return fmt.Errorf("%w: invalid reset token", ErrInvalidArgument)
-	}
-	if token.Used {
-		return fmt.Errorf("%w: token already used", ErrInvalidArgument)
-	}
-	if time.Now().After(token.ExpiresAt) {
-		return fmt.Errorf("%w: reset token has expired", ErrInvalidArgument)
-	}
-
-	if err := s.passwordTokenRepo.MarkUsed(ctx, token.ID); err != nil {
-		return fmt.Errorf("marking token used: %w", err)
-	}
-
-	hashed, err := auth.HashPassword(newPassword)
-	if err != nil {
-		return fmt.Errorf("hashing password: %w", err)
-	}
-
-	return s.userRepo.ChangePassword(ctx, token.UserID, hashed)
-}
-
 func (s *UserService) ResetAccount(ctx context.Context, username string) error {
 	user, err := s.userRepo.FindByUsername(ctx, username)
 	if err != nil || user == nil {
@@ -349,11 +296,6 @@ func userToDTO(u *model.User) *dto.UserDTO {
 		ThemePreference: u.ThemePreference,
 		AuthProvider:    u.AuthProvider,
 		ProfileComplete: u.ProfileComplete,
+		HasPassword:     u.Password != nil,
 	}
-}
-
-func generateToken() string {
-	b := make([]byte, 32)
-	_, _ = rand.Read(b)
-	return hex.EncodeToString(b)
 }

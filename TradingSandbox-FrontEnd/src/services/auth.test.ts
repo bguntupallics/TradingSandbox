@@ -66,7 +66,7 @@ describe('auth service', () => {
 
     describe('register', () => {
         it('sends email, password, firstName, lastName with credentials include', async () => {
-            global.fetch = vi.fn().mockResolvedValue({ ok: true });
+            global.fetch = vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve({ codes: ['AAAA'] }) });
 
             await register('user@example.com', 'Password1', 'John', 'Doe');
 
@@ -87,8 +87,8 @@ describe('auth service', () => {
         });
 
         it('resolves on successful registration', async () => {
-            global.fetch = vi.fn().mockResolvedValue({ ok: true });
-            await expect(register('u@e.com', 'Pass1234', 'A', 'B')).resolves.toBeUndefined();
+            global.fetch = vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve({ codes: ['AAAA'] }) });
+            await expect(register('u@e.com', 'Pass1234', 'A', 'B')).resolves.toEqual(['AAAA']);
         });
 
         it('throws server error message on failure', async () => {

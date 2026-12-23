@@ -48,6 +48,9 @@ func handleServiceError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, service.ErrBadCredentials):
 		slog.Warn("bad credentials", "method", method, "path", path, "user", user)
 		respondError(w, http.StatusUnauthorized, "Invalid email or password")
+	case errors.Is(err, service.ErrTooManyAttempts):
+		slog.Warn("too many failed attempts", "method", method, "path", path, "user", user)
+		respondError(w, http.StatusTooManyRequests, err.Error())
 	case errors.Is(err, service.ErrInsufficientFunds):
 		respondError(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, service.ErrInsufficientShares):
