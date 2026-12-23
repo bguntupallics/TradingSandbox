@@ -1,8 +1,7 @@
 import React, { useState } from 'react';
 import { Link, useSearchParams, useNavigate } from 'react-router-dom';
-import { register, login, GOOGLE_REGISTER_URL } from '../services/auth';
+import { register, GOOGLE_REGISTER_URL } from '../services/auth';
 import { getErrorMessage } from '../services/api';
-import { useAuth } from '../contexts/AuthContext';
 
 function getPasswordStrength(pw: string): { label: string; color: string } {
     if (pw.length < 8) return { label: 'Too short', color: '#cc0000' };
@@ -25,7 +24,6 @@ export default function Register() {
     const [error, setError] = useState<string | null>(null);
     const [isSubmitting, setIsSubmitting] = useState(false);
     const navigate = useNavigate();
-    const { refreshAuth } = useAuth();
     const [searchParams] = useSearchParams();
     const oauthError = searchParams.get('error');
 
@@ -65,9 +63,7 @@ export default function Register() {
         setIsSubmitting(true);
         try {
             await register(email, password, firstName, lastName);
-            await login(email, password);
-            await refreshAuth();
-            navigate('/dashboard', { replace: true });
+            navigate('/login?registered=true', { replace: true });
         } catch (err) {
             const msg = getErrorMessage(err);
             if (msg === 'Email already in use') {
