@@ -29,6 +29,9 @@ func init() {
 	}
 }
 
+// MarketLocation is the US market timezone (Eastern Time).
+func MarketLocation() *time.Location { return nyLoc }
+
 type PriceService struct {
 	baseURL   string
 	accessKey string

@@ -17,10 +17,11 @@ type GoogleOAuth2 struct {
 }
 
 type GoogleClaims struct {
-	Sub       string `json:"sub"`
-	Email     string `json:"email"`
-	GivenName string `json:"given_name"`
-	FamilyName string `json:"family_name"`
+	Sub           string `json:"sub"`
+	Email         string `json:"email"`
+	EmailVerified bool   `json:"email_verified"`
+	GivenName     string `json:"given_name"`
+	FamilyName    string `json:"family_name"`
 }
 
 func NewGoogleOAuth2(clientID, clientSecret, redirectURL string) (*GoogleOAuth2, error) {

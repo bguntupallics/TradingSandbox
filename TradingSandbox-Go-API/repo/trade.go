@@ -2,9 +2,6 @@ package repo
 
 import (
 	"context"
-	"database/sql"
-	"errors"
-	"time"
 
 	"github.com/jmoiron/sqlx"
 	"github.com/shopspring/decimal"
@@ -47,32 +44,6 @@ func (r *TradeRepo) FindByUserAll(ctx context.Context, userID int64) ([]model.Tr
 	err := r.db.SelectContext(ctx, &trades,
 		`SELECT * FROM trades WHERE user_id = $1 ORDER BY executed_at DESC`, userID)
 	return trades, err
-}
-
-func (r *TradeRepo) CreateDirect(ctx context.Context, t *model.Trade) error {
-	return r.db.QueryRowContext(ctx,
-		`INSERT INTO trades (user_id, symbol, type, quantity, price_per_share, total_cost, executed_at)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
-		t.UserID, t.Symbol, t.Type, t.Quantity, t.PricePerShare, t.TotalCost, t.ExecutedAt,
-	).Scan(&t.ID)
-}
-
-func (r *TradeRepo) FindFirstTradeTime(ctx context.Context, userID int64) (*time.Time, error) {
-	var t time.Time
-	err := r.db.GetContext(ctx, &t,
-		`SELECT executed_at FROM trades WHERE user_id = $1 ORDER BY executed_at ASC LIMIT 1`, userID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	return &t, nil
-}
-
-func (r *TradeRepo) DeleteAllByUser(ctx context.Context, userID int64) error {
-	_, err := r.db.ExecContext(ctx, `DELETE FROM trades WHERE user_id = $1`, userID)
-	return err
 }
 
 func (r *TradeRepo) FindAllBySymbol(ctx context.Context, symbol string) ([]model.Trade, error) {

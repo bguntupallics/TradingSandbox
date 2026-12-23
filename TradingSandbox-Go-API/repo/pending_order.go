@@ -19,8 +19,8 @@ func NewPendingOrderRepo(db *sqlx.DB) *PendingOrderRepo {
 	return &PendingOrderRepo{db: db}
 }
 
-func (r *PendingOrderRepo) Create(ctx context.Context, o *model.PendingOrder) error {
-	return r.db.QueryRowContext(ctx,
+func (r *PendingOrderRepo) CreateTx(ctx context.Context, tx *sqlx.Tx, o *model.PendingOrder) error {
+	return tx.QueryRowContext(ctx,
 		`INSERT INTO pending_orders (user_id, symbol, type, quantity, status, reserved_amount, created_at)
 		 VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
 		o.UserID, o.Symbol, o.Type, o.Quantity, o.Status, o.ReservedAmount, o.CreatedAt,
@@ -41,25 +41,20 @@ func (r *PendingOrderRepo) FindByUser(ctx context.Context, userID int64) ([]mode
 	return orders, err
 }
 
-func (r *PendingOrderRepo) FindByID(ctx context.Context, id int64) (*model.PendingOrder, error) {
+func (r *PendingOrderRepo) FindByIDTx(ctx context.Context, tx *sqlx.Tx, id int64) (*model.PendingOrder, error) {
 	var o model.PendingOrder
-	err := r.db.GetContext(ctx, &o, `SELECT * FROM pending_orders WHERE id = $1`, id)
+	err := tx.GetContext(ctx, &o, `SELECT * FROM pending_orders WHERE id = $1`, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	return &o, err
 }
 
-func (r *PendingOrderRepo) Update(ctx context.Context, o *model.PendingOrder) error {
-	_, err := r.db.ExecContext(ctx,
+func (r *PendingOrderRepo) UpdateTx(ctx context.Context, tx *sqlx.Tx, o *model.PendingOrder) error {
+	_, err := tx.ExecContext(ctx,
 		`UPDATE pending_orders SET status=$1, reserved_amount=$2, executed_at=$3, executed_price=$4, cancel_reason=$5
 		 WHERE id=$6`,
 		o.Status, o.ReservedAmount, o.ExecutedAt, o.ExecutedPrice, o.CancelReason, o.ID)
-	return err
-}
-
-func (r *PendingOrderRepo) DeleteAllByUser(ctx context.Context, userID int64) error {
-	_, err := r.db.ExecContext(ctx, `DELETE FROM pending_orders WHERE user_id = $1`, userID)
 	return err
 }
 

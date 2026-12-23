@@ -18,6 +18,14 @@ type Claims struct {
 	jwt.RegisteredClaims
 }
 
+// IssuedTime is when the token was issued, or the zero time if it doesn't say.
+func (c *Claims) IssuedTime() time.Time {
+	if c.IssuedAt == nil {
+		return time.Time{}
+	}
+	return c.IssuedAt.Time
+}
+
 func NewJWTManager(secret string, expirationMs int64) *JWTManager {
 	return &JWTManager{
 		secret:       []byte(secret),

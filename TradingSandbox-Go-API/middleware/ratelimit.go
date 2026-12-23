@@ -80,10 +80,11 @@ func (rl *RateLimiter) Handler(next http.Handler) http.Handler {
 
 func (rl *RateLimiter) getClientIP(r *http.Request) string {
 	if rl.trustProxy {
-		xff := r.Header.Get("X-Forwarded-For")
-		if xff != "" {
-			parts := strings.SplitN(xff, ",", 2)
-			return strings.TrimSpace(parts[0])
+		// Our proxy appends the address it saw to whatever the caller sent, so only
+		// the last entry can be trusted. Earlier ones can be faked to dodge the limit.
+		xff := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
+		if ip := strings.TrimSpace(xff[len(xff)-1]); ip != "" {
+			return ip
 		}
 	}
 	ip, _, _ := net.SplitHostPort(r.RemoteAddr)

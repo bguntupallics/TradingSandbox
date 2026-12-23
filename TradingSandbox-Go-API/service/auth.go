@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/bhargavguntupalli/tradingsandbox-go-api/auth"
 	"github.com/bhargavguntupalli/tradingsandbox-go-api/model"
@@ -21,7 +22,7 @@ func NewAuthService(userRepo *repo.UserRepo, roleRepo *repo.RoleRepo, jwt *auth.
 
 // Login authenticates by email + password and returns a JWT token string.
 func (s *AuthService) Login(ctx context.Context, email, password string) (string, error) {
-	user, err := s.userRepo.FindByEmail(ctx, email)
+	user, err := s.userRepo.FindByEmail(ctx, strings.ToLower(strings.TrimSpace(email)))
 	if err != nil {
 		return "", fmt.Errorf("finding user: %w", err)
 	}
@@ -45,6 +46,18 @@ func (s *AuthService) Login(ctx context.Context, email, password string) (string
 func (s *AuthService) GenerateTokenForUser(ctx context.Context, user *model.User) (string, error) {
 	roleName := s.getRoleName(ctx, user.RoleID)
 	return s.jwt.GenerateToken(user.Username, []string{roleName})
+}
+
+// GenerateTokenForUsername issues a session for an existing user.
+func (s *AuthService) GenerateTokenForUsername(ctx context.Context, username string) (string, error) {
+	user, err := s.userRepo.FindByUsername(ctx, username)
+	if err != nil {
+		return "", fmt.Errorf("finding user: %w", err)
+	}
+	if user == nil {
+		return "", ErrNotFound
+	}
+	return s.GenerateTokenForUser(ctx, user)
 }
 
 func (s *AuthService) getRoleName(ctx context.Context, roleID int64) string {

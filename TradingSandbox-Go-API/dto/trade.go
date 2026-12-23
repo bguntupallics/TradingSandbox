@@ -26,6 +26,7 @@ type TradeResult struct {
 
 type PortfolioDTO struct {
 	CashBalance         decimal.Decimal `json:"cashBalance"`
+	ReservedCash        decimal.Decimal `json:"reservedCash"` // set aside for queued buys; part of the total
 	HoldingsValue       decimal.Decimal `json:"holdingsValue"`
 	TotalPortfolioValue decimal.Decimal `json:"totalPortfolioValue"`
 	TotalGainLoss       decimal.Decimal `json:"totalGainLoss"`

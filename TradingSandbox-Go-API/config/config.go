@@ -60,7 +60,7 @@ type Config struct {
 	RateLimitWindowMs    int64 `env:"RATE_LIMIT_WINDOW_MS" envDefault:"60000"`
 
 	// Rate limiting (per-user, for authenticated endpoints)
-	UserRateLimitMaxRequests int   `env:"USER_RATE_LIMIT_MAX_REQUESTS" envDefault:"60"`
+	UserRateLimitMaxRequests int   `env:"USER_RATE_LIMIT_MAX_REQUESTS" envDefault:"300"`
 	UserRateLimitWindowMs    int64 `env:"USER_RATE_LIMIT_WINDOW_MS" envDefault:"60000"`
 
 	// CORS

@@ -2,8 +2,8 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
-	"sort"
 	"time"
 
 	"github.com/shopspring/decimal"
@@ -13,9 +13,16 @@ import (
 	"github.com/bhargavguntupalli/tradingsandbox-go-api/repo"
 )
 
+// pointRetention is how long intraday values are kept. Only the 1D and 1W charts
+// use them; longer periods read the daily snapshots.
+const pointRetention = 30 * 24 * time.Hour
+
+// SnapshotService stores portfolio values as they happen and serves them back as
+// history. Past values always come from storage: recomputing them from current
+// holdings would show what today's portfolio used to be worth, not what the
+// user's portfolio was worth. Only the most recent value is computed live.
 type SnapshotService struct {
 	snapshotRepo *repo.PortfolioSnapshotRepo
-	holdingRepo  *repo.HoldingRepo
 	userRepo     *repo.UserRepo
 	tradeRepo    *repo.TradeRepo
 	priceSvc     *PriceService
@@ -23,315 +30,340 @@ type SnapshotService struct {
 
 func NewSnapshotService(
 	snapshotRepo *repo.PortfolioSnapshotRepo,
-	holdingRepo *repo.HoldingRepo,
 	userRepo *repo.UserRepo,
 	tradeRepo *repo.TradeRepo,
 	priceSvc *PriceService,
 ) *SnapshotService {
 	return &SnapshotService{
 		snapshotRepo: snapshotRepo,
-		holdingRepo:  holdingRepo,
 		userRepo:     userRepo,
 		tradeRepo:    tradeRepo,
 		priceSvc:     priceSvc,
 	}
 }
 
+// portfolioValue is what a portfolio was worth at a moment in time. Cash includes
+// money set aside for queued buys, which still belongs to the user.
+type portfolioValue struct {
+	at       time.Time
+	cash     decimal.Decimal
+	holdings decimal.Decimal
+}
+
+func (v portfolioValue) toDTO(date string) dto.PortfolioSnapshotDTO {
+	return dto.PortfolioSnapshotDTO{
+		Date:          date,
+		TotalValue:    v.cash.Add(v.holdings),
+		CashBalance:   v.cash,
+		HoldingsValue: v.holdings,
+	}
+}
+
+// marketDate returns the Eastern Time calendar date of t as midnight UTC, the
+// form in which Postgres DATE columns are read and written.
+func marketDate(t time.Time) time.Time {
+	et := t.In(nyLoc)
+	return time.Date(et.Year(), et.Month(), et.Day(), 0, 0, 0, 0, time.UTC)
+}
+
+// marketTime returns the given Eastern Time clock time on a marketDate.
+func marketTime(date time.Time, hour, min int) time.Time {
+	return time.Date(date.Year(), date.Month(), date.Day(), hour, min, 0, 0, nyLoc)
+}
+
+func isWeekend(date time.Time) bool {
+	return date.Weekday() == time.Saturday || date.Weekday() == time.Sunday
+}
+
+// --- Recording ---
+
+// TakeSnapshot stores a user's current value, both as today's daily snapshot and
+// as an intraday point.
 func (s *SnapshotService) TakeSnapshot(ctx context.Context, user *model.User) error {
-	holdings, err := s.holdingRepo.FindByUser(ctx, user.ID)
+	positions, err := s.snapshotRepo.FindPositions(ctx, user.ID)
 	if err != nil {
 		return err
 	}
-
-	holdingsValue := decimal.Zero
-	for _, h := range holdings {
-		trade, err := s.priceSvc.GetLatestTrade(ctx, h.Symbol)
-		if err != nil || trade == nil {
-			// Use average cost as fallback
-			holdingsValue = holdingsValue.Add(h.Quantity.Mul(h.AverageCost))
-			continue
-		}
-		price := decimal.NewFromFloat(trade.Price)
-		holdingsValue = holdingsValue.Add(h.Quantity.Mul(price))
+	value, err := s.valueStrict(ctx, positions, map[string]decimal.Decimal{})
+	if err != nil {
+		slog.Warn("portfolio snapshot skipped", "userID", user.ID, "err", err)
+		return err
 	}
-
-	totalValue := user.CashBalance.Add(holdingsValue)
-	now := time.Now()
-
-	snap := &model.PortfolioSnapshot{
-		UserID:        user.ID,
-		SnapshotDate:  time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()),
-		TotalValue:    totalValue,
-		CashBalance:   user.CashBalance,
-		HoldingsValue: holdingsValue,
-	}
-
-	return s.snapshotRepo.Upsert(ctx, snap)
+	return s.store(ctx, user.ID, value, true)
 }
 
+// SnapshotAllUsersWithHoldings stores the end-of-day value of every portfolio.
+func (s *SnapshotService) SnapshotAllUsersWithHoldings(ctx context.Context) {
+	s.recordAll(ctx, true)
+	if err := s.snapshotRepo.DeletePointsBefore(ctx, time.Now().Add(-pointRetention)); err != nil {
+		slog.Error("failed to prune intraday portfolio values", "err", err)
+	}
+}
+
+// RecordIntradayValues stores an intraday value for every portfolio.
+func (s *SnapshotService) RecordIntradayValues(ctx context.Context) {
+	s.recordAll(ctx, false)
+}
+
+func (s *SnapshotService) recordAll(ctx context.Context, daily bool) {
+	rows, err := s.snapshotRepo.FindAllPositions(ctx)
+	if err != nil {
+		slog.Error("failed to load portfolios", "err", err)
+		return
+	}
+
+	prices := map[string]decimal.Decimal{}
+	recorded, skipped := 0, 0
+	for start := 0; start < len(rows); {
+		end := start + 1
+		for end < len(rows) && rows[end].UserID == rows[start].UserID {
+			end++
+		}
+		userID := rows[start].UserID
+		value, err := s.valueStrict(ctx, rows[start:end], prices)
+		if err == nil {
+			err = s.store(ctx, userID, value, daily)
+		}
+		if err != nil {
+			skipped++
+			slog.Error("failed to record portfolio value", "userID", userID, "err", err)
+		} else {
+			recorded++
+		}
+		start = end
+	}
+	slog.Info("portfolio values recorded", "users", recorded, "skipped", skipped, "daily", daily)
+}
+
+// valueStrict values a portfolio, failing if any price is unavailable. A gap in
+// the history is carried forward when read; a guessed value would be permanent.
+// prices is a cache shared between calls.
+func (s *SnapshotService) valueStrict(ctx context.Context, positions []model.Position, prices map[string]decimal.Decimal) (portfolioValue, error) {
+	if len(positions) == 0 {
+		return portfolioValue{}, ErrNotFound
+	}
+	value := portfolioValue{cash: positions[0].CashBalance.Add(positions[0].ReservedCash)}
+	for _, p := range positions {
+		if p.Symbol == nil {
+			continue
+		}
+		price, ok := prices[*p.Symbol]
+		if !ok {
+			var err error
+			if price, err = s.priceSvc.GetLatestPrice(ctx, *p.Symbol); err != nil {
+				return portfolioValue{}, fmt.Errorf("no price for %s: %w", *p.Symbol, err)
+			}
+			prices[*p.Symbol] = price
+		}
+		value.holdings = value.holdings.Add(p.Quantity.Mul(price))
+	}
+	value.at = time.Now()
+	return value, nil
+}
+
+func (s *SnapshotService) store(ctx context.Context, userID int64, v portfolioValue, daily bool) error {
+	total := v.cash.Add(v.holdings)
+	if err := s.snapshotRepo.InsertPoint(ctx, &model.PortfolioValuePoint{
+		UserID: userID, RecordedAt: v.at, TotalValue: total, CashBalance: v.cash, HoldingsValue: v.holdings,
+	}); err != nil {
+		return err
+	}
+	if !daily {
+		return nil
+	}
+	return s.snapshotRepo.Upsert(ctx, &model.PortfolioSnapshot{
+		UserID: userID, SnapshotDate: marketDate(v.at), TotalValue: total, CashBalance: v.cash, HoldingsValue: v.holdings,
+	})
+}
+
+// --- Reading ---
+
+// liveValue computes a user's value right now, using average cost for any
+// holding whose price is unavailable.
+func (s *SnapshotService) liveValue(ctx context.Context, userID int64) (portfolioValue, error) {
+	positions, err := s.snapshotRepo.FindPositions(ctx, userID)
+	if err != nil {
+		return portfolioValue{}, err
+	}
+	if len(positions) == 0 {
+		return portfolioValue{}, ErrNotFound
+	}
+	value := portfolioValue{cash: positions[0].CashBalance.Add(positions[0].ReservedCash)}
+	for _, p := range positions {
+		if p.Symbol == nil {
+			continue
+		}
+		price, err := s.priceSvc.GetLatestPrice(ctx, *p.Symbol)
+		if err != nil {
+			price = *p.AverageCost
+		}
+		value.holdings = value.holdings.Add(p.Quantity.Mul(price))
+	}
+	value.at = time.Now()
+	return value, nil
+}
+
+// GetHistory returns one value per day for the last `days` days, ending with a
+// live value for today. Days without a snapshot carry the previous one forward.
 func (s *SnapshotService) GetHistory(ctx context.Context, username string, days int) ([]dto.PortfolioSnapshotDTO, error) {
 	user, err := s.userRepo.FindByUsername(ctx, username)
 	if err != nil || user == nil {
 		return nil, ErrNotFound
 	}
 
-	now := time.Now()
-	initialBalance := decimal.NewFromFloat(100000.00)
+	live, err := s.liveValue(ctx, user.ID)
+	if err != nil {
+		return nil, err
+	}
+	today := marketDate(live.at)
 
-	// Determine the start of the requested window.
-	var windowStart time.Time
-	if days > 0 {
-		windowStart = now.AddDate(0, 0, -days)
+	// History is seeded five years back, so don't draw a flat line before that.
+	start := today.AddDate(0, 0, -days)
+	if earliest := today.AddDate(-5, 0, 0); days <= 0 || start.Before(earliest) {
+		start = earliest
 	}
 
-	// Find when the user first traded to know where the $100k flat line ends.
-	firstTrade, _ := s.tradeRepo.FindFirstTradeTime(ctx, user.ID)
-
-	// If the user has never traded, return a flat line at $100k with
-	// evenly-spaced date labels so the x-axis reflects the time window.
-	if firstTrade == nil {
-		start := windowStart
-		if days <= 0 {
-			start = now.AddDate(0, 0, -30)
-		}
-		return fillFlatLine(start, now, initialBalance), nil
-	}
-
-	var snaps []model.PortfolioSnapshot
-	if days <= 0 {
-		snaps, err = s.snapshotRepo.FindByUserAll(ctx, user.ID)
-	} else {
-		snaps, err = s.snapshotRepo.FindByUserAfterDate(ctx, user.ID, windowStart)
-	}
+	stored, err := s.dailyValues(ctx, user.ID, start, today)
 	if err != nil {
 		return nil, err
 	}
 
-	result := make([]dto.PortfolioSnapshotDTO, 0, len(snaps)+10)
-
-	// Backfill a $100k flat line from the window start up to the day before
-	// the first real data point, with evenly-spaced labels.
-	firstDataDate := *firstTrade
-	if len(snaps) > 0 && snaps[0].SnapshotDate.Before(firstDataDate) {
-		firstDataDate = snaps[0].SnapshotDate
+	var slots []time.Time
+	for d := start; d.Before(today); d = d.AddDate(0, 0, 1) {
+		slots = append(slots, marketTime(d, 16, 0))
 	}
-
-	if days > 0 && firstDataDate.After(windowStart.AddDate(0, 0, 1)) {
-		dayBefore := firstDataDate.AddDate(0, 0, -1)
-		result = append(result, fillFlatLine(windowStart, dayBefore, initialBalance)...)
+	result := make([]dto.PortfolioSnapshotDTO, 0, len(slots)+1)
+	for _, v := range carryForward(stored, slots) {
+		result = append(result, v.toDTO(v.at.Format("2006-01-02")))
 	}
-
-	// Build a map of snapshot dates for quick lookup
-	snapMap := make(map[string]dto.PortfolioSnapshotDTO, len(snaps))
-	for _, snap := range snaps {
-		key := snap.SnapshotDate.Format("2006-01-02")
-		snapMap[key] = dto.PortfolioSnapshotDTO{
-			Date:          key,
-			TotalValue:    snap.TotalValue,
-			CashBalance:   snap.CashBalance,
-			HoldingsValue: snap.HoldingsValue,
-		}
-	}
-
-	// Compute today's portfolio value for carry-forward to today
-	todayDTO := dto.PortfolioSnapshotDTO{
-		Date:        now.Format("2006-01-02"),
-		CashBalance: user.CashBalance,
-	}
-	holdings, herr := s.holdingRepo.FindByUser(ctx, user.ID)
-	if herr == nil {
-		holdingsValue := decimal.Zero
-		for _, h := range holdings {
-			t, perr := s.priceSvc.GetLatestTrade(ctx, h.Symbol)
-			if perr != nil || t == nil {
-				holdingsValue = holdingsValue.Add(h.Quantity.Mul(h.AverageCost))
-				continue
-			}
-			holdingsValue = holdingsValue.Add(h.Quantity.Mul(decimal.NewFromFloat(t.Price)))
-		}
-		todayDTO.TotalValue = user.CashBalance.Add(holdingsValue)
-		todayDTO.HoldingsValue = holdingsValue
-	}
-
-	// Fill every day from the first data point to today,
-	// carrying forward the last known snapshot value for missing days.
-	var startDate time.Time
-	if len(snaps) > 0 {
-		startDate = snaps[0].SnapshotDate
-	} else {
-		startDate = now
-	}
-
-	last := dto.PortfolioSnapshotDTO{
-		TotalValue: initialBalance, CashBalance: initialBalance, HoldingsValue: decimal.Zero,
-	}
-	today := now.Format("2006-01-02")
-	for d := startDate; !d.After(now); d = d.AddDate(0, 0, 1) {
-		key := d.Format("2006-01-02")
-		if s, ok := snapMap[key]; ok {
-			last = s
-		}
-		if key == today {
-			// Use live-computed value for today
-			result = append(result, todayDTO)
-		} else {
-			result = append(result, dto.PortfolioSnapshotDTO{
-				Date: key, TotalValue: last.TotalValue, CashBalance: last.CashBalance, HoldingsValue: last.HoldingsValue,
-			})
-		}
-	}
-
-	return result, nil
+	return append(result, live.toDTO(today.Format("2006-01-02"))), nil
 }
 
-// fillFlatLine generates a data point for every day at the given value
-// between start and end so the chart has a smooth, continuous line.
-func fillFlatLine(start, end time.Time, value decimal.Decimal) []dto.PortfolioSnapshotDTO {
-	var points []dto.PortfolioSnapshotDTO
-	for d := start; !d.After(end); d = d.AddDate(0, 0, 1) {
-		points = append(points, dto.PortfolioSnapshotDTO{
-			Date: d.Format("2006-01-02"), TotalValue: value, CashBalance: value, HoldingsValue: decimal.Zero,
-		})
-	}
-	if len(points) == 0 {
-		points = append(points, dto.PortfolioSnapshotDTO{
-			Date: end.Format("2006-01-02"), TotalValue: value, CashBalance: value, HoldingsValue: decimal.Zero,
-		})
-	}
-	return points
-}
-
-// GetBarBasedHistory computes portfolio value at each bar interval using
-// market bar data for each held symbol. Works for any period (1D, 1W, etc.).
-// Bars before the user's first trade are shown at the initial $100k balance.
-func (s *SnapshotService) GetBarBasedHistory(ctx context.Context, username string, period dto.TimePeriod) ([]dto.PortfolioSnapshotDTO, error) {
+// GetIntradayHistory returns stored values for the 1D (days=1) and 1W (days=7)
+// charts, ending with a live value. 1D is sampled every 5 minutes from today's
+// open and 1W hourly on weekdays, so values stay flat until something changes.
+func (s *SnapshotService) GetIntradayHistory(ctx context.Context, username string, days int) ([]dto.PortfolioSnapshotDTO, error) {
 	user, err := s.userRepo.FindByUsername(ctx, username)
 	if err != nil || user == nil {
 		return nil, ErrNotFound
 	}
 
-	holdings, err := s.holdingRepo.FindByUser(ctx, user.ID)
+	live, err := s.liveValue(ctx, user.ID)
 	if err != nil {
 		return nil, err
 	}
-
-	initialBalance := decimal.NewFromFloat(100000.00)
-	cashBalance := user.CashBalance
-	now := time.Now().In(nyLoc)
-
-	// If no holdings, return a flat line at the initial balance
-	if len(holdings) == 0 {
-		if period.DaysBack == 1 {
-			// Intraday: two endpoints at market open and now
-			start := time.Date(now.Year(), now.Month(), now.Day(), 9, 30, 0, 0, nyLoc)
-			return []dto.PortfolioSnapshotDTO{
-				{Date: start.Format(time.RFC3339), TotalValue: initialBalance, CashBalance: initialBalance, HoldingsValue: decimal.Zero},
-				{Date: now.Format(time.RFC3339), TotalValue: initialBalance, CashBalance: initialBalance, HoldingsValue: decimal.Zero},
-			}, nil
-		}
-		// For multi-day periods, return a point per day
-		start := now.AddDate(0, 0, -period.DaysBack)
-		return fillFlatLine(start, now, initialBalance), nil
+	today := marketDate(live.at)
+	start := today
+	if days > 1 {
+		start = today.AddDate(0, 0, -days)
 	}
 
-	// Find when the user first traded.
-	firstTrade, _ := s.tradeRepo.FindFirstTradeTime(ctx, user.ID)
+	daily, err := s.dailyValues(ctx, user.ID, start, today)
+	if err != nil {
+		return nil, err
+	}
+	points, err := s.snapshotRepo.FindPointsSince(ctx, user.ID, marketTime(start, 9, 30))
+	if err != nil {
+		return nil, err
+	}
+	stored := mergeValues(daily, points)
 
-	// Fetch bars for each held symbol
-	symbolBars := make(map[string]map[string]decimal.Decimal)
-	allTimestamps := make(map[string]bool)
-
-	for _, h := range holdings {
-		bars, err := s.priceSvc.FindByPeriod(ctx, h.Symbol, period)
-		if err != nil || len(bars) == 0 {
-			continue
-		}
-		priceMap := make(map[string]decimal.Decimal, len(bars))
-		for _, bar := range bars {
-			priceMap[bar.Timestamp] = bar.ClosingPrice
-			allTimestamps[bar.Timestamp] = true
-		}
-		symbolBars[h.Symbol] = priceMap
+	var slots []time.Time
+	if days > 1 {
+		slots = weekSlots(start, live.at)
+	} else {
+		slots = daySlots(today, live.at)
 	}
 
-	if len(allTimestamps) == 0 {
-		// No bar data available
-		holdingsValue := decimal.Zero
-		for _, h := range holdings {
-			t, err := s.priceSvc.GetLatestTrade(ctx, h.Symbol)
-			if err != nil || t == nil {
-				holdingsValue = holdingsValue.Add(h.Quantity.Mul(h.AverageCost))
-				continue
-			}
-			holdingsValue = holdingsValue.Add(h.Quantity.Mul(decimal.NewFromFloat(t.Price)))
-		}
-		totalValue := cashBalance.Add(holdingsValue)
-		return []dto.PortfolioSnapshotDTO{
-			{Date: now.Format(time.RFC3339), TotalValue: totalValue, CashBalance: cashBalance, HoldingsValue: holdingsValue},
-		}, nil
+	result := make([]dto.PortfolioSnapshotDTO, 0, len(slots)+1)
+	for _, v := range carryForward(stored, slots) {
+		result = append(result, v.toDTO(v.at.In(nyLoc).Format(time.RFC3339)))
 	}
-
-	// Sort all timestamps chronologically
-	timestamps := make([]string, 0, len(allTimestamps))
-	for ts := range allTimestamps {
-		timestamps = append(timestamps, ts)
-	}
-	sort.Strings(timestamps)
-
-	// Build portfolio value at each timestamp using carry-forward prices.
-	// For timestamps before the user's first trade, emit the initial $100k balance.
-	result := make([]dto.PortfolioSnapshotDTO, 0, len(timestamps))
-	lastPrice := make(map[string]decimal.Decimal)
-
-	for _, ts := range timestamps {
-		// If this bar is before the user's first trade, show flat $100k.
-		if firstTrade != nil {
-			barTime, parseErr := time.Parse(time.RFC3339, ts)
-			if parseErr == nil && barTime.Before(*firstTrade) {
-				result = append(result, dto.PortfolioSnapshotDTO{
-					Date: ts, TotalValue: initialBalance, CashBalance: initialBalance, HoldingsValue: decimal.Zero,
-				})
-				continue
-			}
-		}
-
-		holdingsValue := decimal.Zero
-		for _, h := range holdings {
-			if priceMap := symbolBars[h.Symbol]; priceMap != nil {
-				if p, ok := priceMap[ts]; ok {
-					lastPrice[h.Symbol] = p
-				}
-			}
-			if p, ok := lastPrice[h.Symbol]; ok {
-				holdingsValue = holdingsValue.Add(h.Quantity.Mul(p))
-			} else {
-				holdingsValue = holdingsValue.Add(h.Quantity.Mul(h.AverageCost))
-			}
-		}
-		totalValue := cashBalance.Add(holdingsValue)
-		result = append(result, dto.PortfolioSnapshotDTO{
-			Date:          ts,
-			TotalValue:    totalValue,
-			CashBalance:   cashBalance,
-			HoldingsValue: holdingsValue,
-		})
-	}
-
-	return result, nil
+	return append(result, live.toDTO(live.at.In(nyLoc).Format(time.RFC3339))), nil
 }
 
-func (s *SnapshotService) SnapshotAllUsersWithHoldings(ctx context.Context) {
-	users, err := s.userRepo.FindUsersWithHoldings(ctx)
+// dailyValues loads the daily snapshots in [start, today), preceded by the latest
+// earlier one, each timed at that day's 4 PM close.
+func (s *SnapshotService) dailyValues(ctx context.Context, userID int64, start, today time.Time) ([]portfolioValue, error) {
+	snaps, err := s.snapshotRepo.FindByUserAfterDate(ctx, userID, start)
 	if err != nil {
-		slog.Error("failed to find users with holdings", "err", err)
-		return
+		return nil, err
+	}
+	previous, err := s.snapshotRepo.FindLatestBefore(ctx, userID, start)
+	if err != nil {
+		return nil, err
+	}
+	if previous != nil {
+		snaps = append([]model.PortfolioSnapshot{*previous}, snaps...)
 	}
 
-	for _, user := range users {
-		if err := s.TakeSnapshot(ctx, &user); err != nil {
-			slog.Error("failed to take snapshot", "user", user.Username, "err", err)
+	values := make([]portfolioValue, 0, len(snaps))
+	for _, snap := range snaps {
+		if !snap.SnapshotDate.Before(today) {
+			break
 		}
+		values = append(values, portfolioValue{
+			at: marketTime(snap.SnapshotDate, 16, 0), cash: snap.CashBalance, holdings: snap.HoldingsValue,
+		})
 	}
+	return values, nil
+}
 
-	slog.Info("portfolio snapshots completed", "users", len(users))
+// mergeValues combines daily snapshots and intraday points in time order.
+func mergeValues(daily []portfolioValue, points []model.PortfolioValuePoint) []portfolioValue {
+	merged := make([]portfolioValue, 0, len(daily)+len(points))
+	i := 0
+	for _, p := range points {
+		for i < len(daily) && daily[i].at.Before(p.RecordedAt) {
+			merged = append(merged, daily[i])
+			i++
+		}
+		merged = append(merged, portfolioValue{at: p.RecordedAt, cash: p.CashBalance, holdings: p.HoldingsValue})
+	}
+	return append(merged, daily[i:]...)
+}
+
+// carryForward returns the value at each slot: the latest stored value at or
+// before it, or the starting balance if nothing had been stored yet. Both inputs
+// must be in time order.
+func carryForward(stored []portfolioValue, slots []time.Time) []portfolioValue {
+	result := make([]portfolioValue, 0, len(slots))
+	current := portfolioValue{cash: initialBalance}
+	i := 0
+	for _, slot := range slots {
+		for i < len(stored) && !stored[i].at.After(slot) {
+			current = stored[i]
+			i++
+		}
+		result = append(result, portfolioValue{at: slot, cash: current.cash, holdings: current.holdings})
+	}
+	return result
+}
+
+// daySlots returns every 5 minutes of today's session, from the open to now.
+func daySlots(today, now time.Time) []time.Time {
+	var slots []time.Time
+	closing := marketTime(today, 16, 0)
+	for t := marketTime(today, 9, 30); !t.After(now) && !t.After(closing); t = t.Add(5 * time.Minute) {
+		slots = append(slots, t)
+	}
+	return slots
+}
+
+// weekSlots returns hourly market-hours times for each weekday from start to now.
+func weekSlots(start, now time.Time) []time.Time {
+	var slots []time.Time
+	for d := start; !d.After(marketDate(now)); d = d.AddDate(0, 0, 1) {
+		if isWeekend(d) {
+			continue
+		}
+		for hour := 9; hour <= 15; hour++ {
+			slots = append(slots, marketTime(d, hour, 30))
+		}
+		slots = append(slots, marketTime(d, 16, 0))
+	}
+	for len(slots) > 0 && slots[len(slots)-1].After(now) {
+		slots = slots[:len(slots)-1]
+	}
+	return slots
 }

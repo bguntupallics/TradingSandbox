@@ -77,6 +77,18 @@ func main() {
 		os.Exit(1)
 	}
 
+	// Ensure session_revocations table exists
+	if err := userRepo.EnsureSessionTable(ctx); err != nil {
+		slog.Error("failed to ensure session_revocations table", "err", err)
+		os.Exit(1)
+	}
+
+	// Ensure portfolio_value_points table exists
+	if err := snapshotRepo.EnsurePointsTable(ctx); err != nil {
+		slog.Error("failed to ensure portfolio_value_points table", "err", err)
+		os.Exit(1)
+	}
+
 	if err := seedData(ctx, cfg, roleRepo, userRepo); err != nil {
 		slog.Error("failed to seed data", "err", err)
 		os.Exit(1)
@@ -102,17 +114,17 @@ func main() {
 	emailSvc := service.NewConsoleEmailService()
 	priceSvc := service.NewPriceService(cfg.FastAPIBaseURL, cfg.FastAPIAccessKey, dailyPriceRepo)
 	notifSvc := service.NewNotificationService(notifRepo, userRepo)
-	snapshotSvc := service.NewSnapshotService(snapshotRepo, holdingRepo, userRepo, tradeRepo, priceSvc)
-	userSvc := service.NewUserService(userRepo, roleRepo, passwordTokenRepo, tradeRepo, holdingRepo, pendingOrderRepo, snapshotRepo, notifRepo, searchHistoryRepo, emailSvc)
+	snapshotSvc := service.NewSnapshotService(snapshotRepo, userRepo, tradeRepo, priceSvc)
+	userSvc := service.NewUserService(userRepo, roleRepo, passwordTokenRepo, snapshotRepo, notifRepo, emailSvc)
 	searchHistorySvc := service.NewSearchHistoryService(searchHistoryRepo, userRepo)
 	authSvc := service.NewAuthService(userRepo, roleRepo, jwtMgr)
 	tradingSvc := service.NewTradingService(userRepo, tradeRepo, holdingRepo, pendingOrderRepo, notifRepo, priceSvc, snapshotSvc)
-	splitSvc := service.NewSplitService(holdingRepo, tradeRepo, pendingOrderRepo, stockSplitRepo, notifRepo, dailyPriceRepo, userRepo, priceSvc)
+	splitSvc := service.NewSplitService(holdingRepo, tradeRepo, pendingOrderRepo, stockSplitRepo, notifRepo, dailyPriceRepo, userRepo, snapshotRepo, priceSvc)
 	watchlistSvc := service.NewWatchlistService(watchlistRepo, userRepo, priceSvc)
 
 	// Initialize handlers
 	authHandler := handler.NewAuthHandler(authSvc, userSvc, cookieMgr, cfg.FrontendURL)
-	accountHandler := handler.NewAccountHandler(userSvc)
+	accountHandler := handler.NewAccountHandler(userSvc, authSvc, cookieMgr)
 	tradeHandler := handler.NewTradeHandler(tradingSvc, snapshotSvc)
 	priceHandler := handler.NewPriceHandler(priceSvc)
 	notifHandler := handler.NewNotificationHandler(notifSvc)
@@ -134,7 +146,7 @@ func main() {
 		priceHub.Run(hubCtx)
 	}()
 
-	wsHandler := handler.NewWSHandler(priceHub, jwtMgr)
+	wsHandler := handler.NewWSHandler(priceHub, jwtMgr, userRepo.SessionActive)
 
 	// Initialize rate limiters
 	rateLimiter := middleware.NewRateLimiter(cfg.RateLimitMaxRequests, cfg.RateLimitWindowMs, cfg.TrustProxy)
@@ -171,17 +183,16 @@ func main() {
 		r.Post("/logout", authHandler.Logout)
 		r.Post("/forgot-password", authHandler.ForgotPassword)
 		r.Post("/reset-password", authHandler.ResetPassword)
-		// /me requires auth
-		r.Group(func(r chi.Router) {
-			r.Use(middleware.JWTAuth(jwtMgr))
-			r.Get("/me", authHandler.Me)
-		})
 	})
 
 	// Protected API routes
 	r.Group(func(r chi.Router) {
-		r.Use(middleware.JWTAuth(jwtMgr))
+		r.Use(middleware.JWTAuth(jwtMgr, userRepo.SessionActive))
 		r.Use(userRateLimiter.Handler)
+
+		// Session check. Runs on every page load, so it uses the per-user limit
+		// rather than the strict per-IP one that protects login.
+		r.Get("/api/auth/me", authHandler.Me)
 
 		// Account
 		r.Get("/api/account", accountHandler.GetProfile)

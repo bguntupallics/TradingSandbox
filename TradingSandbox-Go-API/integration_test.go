@@ -455,6 +455,28 @@ func TestIntegration(t *testing.T) {
 			requireField(t, m, "holdings")
 		})
 
+		t.Run("GetPortfolioHistory", func(t *testing.T) {
+			for _, days := range []int{1, 7, 30, 9999} {
+				resp := client.get(fmt.Sprintf("/api/trade/portfolio/history?days=%d", days))
+				requireStatus(t, resp, 200)
+				var points []struct {
+					Date       string  `json:"date"`
+					TotalValue float64 `json:"totalValue"`
+				}
+				if err := json.Unmarshal(readBody(t, resp), &points); err != nil {
+					t.Fatalf("days=%d: history not array: %v", days, err)
+				}
+				if len(points) == 0 {
+					t.Fatalf("days=%d: expected at least the live value", days)
+				}
+				for i := 1; i < len(points); i++ {
+					if points[i].Date < points[i-1].Date {
+						t.Fatalf("days=%d: out of order at %d: %s after %s", days, i, points[i].Date, points[i-1].Date)
+					}
+				}
+			}
+		})
+
 		t.Run("GetTradeHistory", func(t *testing.T) {
 			resp := client.get("/api/trade/history")
 			requireStatus(t, resp, 200)
@@ -686,6 +708,8 @@ func TestIntegration(t *testing.T) {
 				"DELETE FROM notifications WHERE user_id = $1",
 				"DELETE FROM watchlist_items WHERE user_id = $1",
 				"DELETE FROM portfolio_snapshots WHERE user_id = $1",
+				"DELETE FROM portfolio_value_points WHERE user_id = $1",
+				"DELETE FROM search_history WHERE user_id = $1",
 				"DELETE FROM pending_orders WHERE user_id = $1",
 				"DELETE FROM holdings WHERE user_id = $1",
 				"DELETE FROM trades WHERE user_id = $1",

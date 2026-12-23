@@ -22,6 +22,7 @@ type SplitService struct {
 	notifRepo        *repo.NotificationRepo
 	dailyPriceRepo   *repo.DailyPriceRepo
 	userRepo         *repo.UserRepo
+	snapshotRepo     *repo.PortfolioSnapshotRepo
 	priceSvc         *PriceService
 }
 
@@ -33,6 +34,7 @@ func NewSplitService(
 	notifRepo *repo.NotificationRepo,
 	dailyPriceRepo *repo.DailyPriceRepo,
 	userRepo *repo.UserRepo,
+	snapshotRepo *repo.PortfolioSnapshotRepo,
 	priceSvc *PriceService,
 ) *SplitService {
 	return &SplitService{
@@ -43,6 +45,7 @@ func NewSplitService(
 		notifRepo:        notifRepo,
 		dailyPriceRepo:   dailyPriceRepo,
 		userRepo:         userRepo,
+		snapshotRepo:     snapshotRepo,
 		priceSvc:         priceSvc,
 	}
 }
@@ -105,6 +108,10 @@ func (s *SplitService) ProcessSplits(ctx context.Context) {
 				continue
 			}
 
+			if splitDate.After(marketDate(time.Now())) {
+				continue // announced but not effective yet
+			}
+
 			// Idempotency check
 			already, err := s.splitRepo.IsProcessed(ctx, symbol, splitDate)
 			if err != nil {
@@ -118,6 +125,11 @@ func (s *SplitService) ProcessSplits(ctx context.Context) {
 
 			ratio := decimal.NewFromFloat(entry.Ratio)
 			affectedUsers := s.applySplit(ctx, symbol, ratio)
+
+			// Values recorded since the split used the old share count with the new price
+			if err := s.snapshotRepo.DeletePointsForHolders(ctx, symbol, marketTime(splitDate, 0, 0)); err != nil {
+				slog.Error("failed to clear intraday values for split", "symbol", symbol, "err", err)
+			}
 
 			// Record split in DB
 			split := &model.StockSplit{

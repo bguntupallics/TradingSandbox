@@ -26,12 +26,8 @@ type UserService struct {
 	userRepo          *repo.UserRepo
 	roleRepo          *repo.RoleRepo
 	passwordTokenRepo *repo.PasswordResetTokenRepo
-	tradeRepo         *repo.TradeRepo
-	holdingRepo       *repo.HoldingRepo
-	pendingOrderRepo  *repo.PendingOrderRepo
 	snapshotRepo      *repo.PortfolioSnapshotRepo
 	notifRepo         *repo.NotificationRepo
-	searchHistoryRepo *repo.SearchHistoryRepo
 	emailSvc          EmailService
 }
 
@@ -39,24 +35,16 @@ func NewUserService(
 	userRepo *repo.UserRepo,
 	roleRepo *repo.RoleRepo,
 	passwordTokenRepo *repo.PasswordResetTokenRepo,
-	tradeRepo *repo.TradeRepo,
-	holdingRepo *repo.HoldingRepo,
-	pendingOrderRepo *repo.PendingOrderRepo,
 	snapshotRepo *repo.PortfolioSnapshotRepo,
 	notifRepo *repo.NotificationRepo,
-	searchHistoryRepo *repo.SearchHistoryRepo,
 	emailSvc EmailService,
 ) *UserService {
 	return &UserService{
 		userRepo:          userRepo,
 		roleRepo:          roleRepo,
 		passwordTokenRepo: passwordTokenRepo,
-		tradeRepo:         tradeRepo,
-		holdingRepo:       holdingRepo,
-		pendingOrderRepo:  pendingOrderRepo,
 		snapshotRepo:      snapshotRepo,
 		notifRepo:         notifRepo,
-		searchHistoryRepo: searchHistoryRepo,
 		emailSvc:          emailSvc,
 	}
 }
@@ -174,11 +162,10 @@ func (s *UserService) CreditBalance(ctx context.Context, username string, amount
 	if err != nil || user == nil {
 		return nil, ErrNotFound
 	}
-	user.CashBalance = user.CashBalance.Add(amount)
-	if err := s.userRepo.Update(ctx, user); err != nil {
+	if _, err := s.userRepo.AdjustBalance(ctx, user.ID, amount); err != nil {
 		return nil, err
 	}
-	return userToDTO(user), nil
+	return s.GetUserDTOByUsername(ctx, username)
 }
 
 func (s *UserService) DebitBalance(ctx context.Context, username string, amount decimal.Decimal) (*dto.UserDTO, error) {
@@ -189,14 +176,14 @@ func (s *UserService) DebitBalance(ctx context.Context, username string, amount 
 	if err != nil || user == nil {
 		return nil, ErrNotFound
 	}
-	if user.CashBalance.LessThan(amount) {
-		return nil, ErrInsufficientFunds
-	}
-	user.CashBalance = user.CashBalance.Sub(amount)
-	if err := s.userRepo.Update(ctx, user); err != nil {
+	ok, err := s.userRepo.AdjustBalance(ctx, user.ID, amount.Neg())
+	if err != nil {
 		return nil, err
 	}
-	return userToDTO(user), nil
+	if !ok {
+		return nil, ErrInsufficientFunds
+	}
+	return s.GetUserDTOByUsername(ctx, username)
 }
 
 func (s *UserService) SetTheme(ctx context.Context, username, theme string) (*dto.UserDTO, error) {
@@ -297,13 +284,7 @@ func (s *UserService) ResetPassword(ctx context.Context, tokenStr, newPassword s
 		return fmt.Errorf("hashing password: %w", err)
 	}
 
-	var user model.User
-	if err := s.userRepo.FindByIDRaw(ctx, token.UserID, &user); err != nil {
-		return fmt.Errorf("finding user: %w", err)
-	}
-
-	user.Password = &hashed
-	return s.userRepo.Update(ctx, &user)
+	return s.userRepo.ChangePassword(ctx, token.UserID, hashed)
 }
 
 func (s *UserService) ResetAccount(ctx context.Context, username string) error {
@@ -312,17 +293,8 @@ func (s *UserService) ResetAccount(ctx context.Context, username string) error {
 		return ErrNotFound
 	}
 
-	// Delete all user data
-	_ = s.holdingRepo.DeleteAllByUser(ctx, user.ID)
-	_ = s.tradeRepo.DeleteAllByUser(ctx, user.ID)
-	_ = s.pendingOrderRepo.DeleteAllByUser(ctx, user.ID)
-	_ = s.snapshotRepo.DeleteAllByUser(ctx, user.ID)
-	_ = s.searchHistoryRepo.DeleteAllByUser(ctx, user.ID)
-
-	// Reset cash balance
-	user.CashBalance = initialBalance
-	if err := s.userRepo.Update(ctx, user); err != nil {
-		return fmt.Errorf("resetting balance: %w", err)
+	if err := s.userRepo.ResetTrading(ctx, user.ID, initialBalance); err != nil {
+		return fmt.Errorf("resetting account: %w", err)
 	}
 
 	// Seed $100k snapshots so the portfolio chart shows a clean flat line.
@@ -345,8 +317,7 @@ func (s *UserService) ResetAccount(ctx context.Context, username string) error {
 // seedFlatHistory inserts a $100k snapshot for every day going back 5 years.
 // Uses a single SQL query via generate_series for efficiency.
 func (s *UserService) seedFlatHistory(ctx context.Context, userID int64) {
-	now := time.Now()
-	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	today := marketDate(time.Now())
 	start := today.AddDate(-5, 0, 0)
 	if err := s.snapshotRepo.BulkInsertFlat(ctx, userID, start, today, initialBalance, initialBalance, decimal.Zero); err != nil {
 		slog.Warn("failed to seed portfolio history", "userID", userID, "err", err)

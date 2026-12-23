@@ -45,8 +45,3 @@ func (r *SearchHistoryRepo) FindRecentByUser(ctx context.Context, userID int64, 
 		userID, limit)
 	return items, err
 }
-
-func (r *SearchHistoryRepo) DeleteAllByUser(ctx context.Context, userID int64) error {
-	_, err := r.db.ExecContext(ctx, `DELETE FROM search_history WHERE user_id = $1`, userID)
-	return err
-}

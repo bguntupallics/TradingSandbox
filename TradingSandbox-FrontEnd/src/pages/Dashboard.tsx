@@ -145,7 +145,7 @@ export default function Dashboard() {
             const price = livePrices[h.symbol] ?? h.currentPrice;
             holdingsVal += price * h.quantity;
         });
-        return holdingsVal + portfolio.cashBalance;
+        return holdingsVal + portfolio.cashBalance + portfolio.reservedCash;
     }, [portfolio, livePrices]);
 
     // Portfolio chart data — always show chart, flat line if no history
@@ -199,17 +199,22 @@ export default function Dashboard() {
             return data;
         }
 
-        // For 1W (hourly bars), use numeric index as x to avoid duplicate category labels
+        // The last entry is today, so keep it in step with the live value in the header
+        const lastIndex = portfolioHistory.length - 1;
+        const valueAt = (s: PortfolioSnapshot, i: number) =>
+            i === lastIndex && livePortfolioValue !== null ? livePortfolioValue : s.totalValue;
+
+        // For 1W (hourly values), use numeric index as x to avoid duplicate category labels
         if (isWeekly) {
             return portfolioHistory.map((s, i) => ({
                 x: i as string | number,
-                y: s.totalValue,
+                y: valueAt(s, i),
             }));
         }
 
-        return portfolioHistory.map(s => ({
+        return portfolioHistory.map((s, i) => ({
             x: new Date(s.date).toLocaleDateString('en-US', dateOpts) as string | number,
-            y: s.totalValue,
+            y: valueAt(s, i),
         }));
     }, [portfolioHistory, historyPeriod, livePortfolioValue, portfolio, isIntraday, isWeekly, spansYears, dateOpts]);
 
@@ -369,7 +374,7 @@ export default function Dashboard() {
     if (!portfolio) return null;
 
     const displayPortfolioValue = livePortfolioValue ?? portfolio.totalPortfolioValue;
-    const liveHoldingsValue = displayPortfolioValue - portfolio.cashBalance;
+    const liveHoldingsValue = displayPortfolioValue - portfolio.cashBalance - portfolio.reservedCash;
     const totalCostBasis = portfolio.holdingsValue - portfolio.totalGainLoss;
     const totalGainLoss = totalCostBasis !== 0 ? liveHoldingsValue - totalCostBasis : 0;
     const totalGainLossPercent = totalCostBasis !== 0

@@ -36,12 +36,7 @@ func (h *TradeHandler) ExecuteTrade(w http.ResponseWriter, r *http.Request) {
 				handleServiceError(w, r, qErr)
 				return
 			}
-			respondJSON(w, http.StatusOK, dto.TradeResult{
-				Symbol:   queued.Symbol,
-				Type:     queued.Type,
-				Quantity: queued.Quantity,
-				Queued:   true,
-			})
+			respondJSON(w, http.StatusOK, queued)
 			return
 		}
 		handleServiceError(w, r, err)
@@ -122,10 +117,8 @@ func (h *TradeHandler) GetPortfolioHistory(w http.ResponseWriter, r *http.Reques
 
 	var history []dto.PortfolioSnapshotDTO
 	var err error
-	if days == 1 {
-		history, err = h.snapshotSvc.GetBarBasedHistory(r.Context(), getUsername(r), dto.TimePeriods["1D"])
-	} else if days == 7 {
-		history, err = h.snapshotSvc.GetBarBasedHistory(r.Context(), getUsername(r), dto.TimePeriods["1W"])
+	if days == 1 || days == 7 {
+		history, err = h.snapshotSvc.GetIntradayHistory(r.Context(), getUsername(r), days)
 	} else {
 		history, err = h.snapshotSvc.GetHistory(r.Context(), getUsername(r), days)
 	}

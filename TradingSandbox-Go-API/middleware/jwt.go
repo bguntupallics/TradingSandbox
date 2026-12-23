@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/bhargavguntupalli/tradingsandbox-go-api/auth"
 )
@@ -16,7 +17,10 @@ const (
 	RolesKey    contextKey = "roles"
 )
 
-func JWTAuth(jwtMgr *auth.JWTManager) func(http.Handler) http.Handler {
+// SessionChecker reports whether a session issued to a user at a time is still good.
+type SessionChecker func(ctx context.Context, username string, issuedAt time.Time) (bool, error)
+
+func JWTAuth(jwtMgr *auth.JWTManager, sessionActive SessionChecker) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			token := resolveToken(r)
@@ -29,6 +33,18 @@ func JWTAuth(jwtMgr *auth.JWTManager) func(http.Handler) http.Handler {
 			claims, err := jwtMgr.ValidateToken(token)
 			if err != nil {
 				slog.Warn("invalid auth token", "method", r.Method, "path", r.URL.Path, "error", err.Error())
+				http.Error(w, `{"error":"unauthorized"}`, http.StatusUnauthorized)
+				return
+			}
+
+			active, err := sessionActive(r.Context(), claims.Username, claims.IssuedTime())
+			if err != nil {
+				slog.Error("session check failed", "method", r.Method, "path", r.URL.Path, "error", err.Error())
+				http.Error(w, `{"error":"Service temporarily unavailable"}`, http.StatusServiceUnavailable)
+				return
+			}
+			if !active {
+				slog.Warn("session no longer valid", "method", r.Method, "path", r.URL.Path, "user", claims.Username)
 				http.Error(w, `{"error":"unauthorized"}`, http.StatusUnauthorized)
 				return
 			}

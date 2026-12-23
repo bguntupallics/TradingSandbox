@@ -4,16 +4,19 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/bhargavguntupalli/tradingsandbox-go-api/auth"
 	"github.com/bhargavguntupalli/tradingsandbox-go-api/dto"
 	"github.com/bhargavguntupalli/tradingsandbox-go-api/service"
 )
 
 type AccountHandler struct {
-	userSvc *service.UserService
+	userSvc   *service.UserService
+	authSvc   *service.AuthService
+	cookieMgr *auth.CookieManager
 }
 
-func NewAccountHandler(userSvc *service.UserService) *AccountHandler {
-	return &AccountHandler{userSvc: userSvc}
+func NewAccountHandler(userSvc *service.UserService, authSvc *service.AuthService, cookieMgr *auth.CookieManager) *AccountHandler {
+	return &AccountHandler{userSvc: userSvc, authSvc: authSvc, cookieMgr: cookieMgr}
 }
 
 func (h *AccountHandler) GetProfile(w http.ResponseWriter, r *http.Request) {
@@ -116,6 +119,14 @@ func (h *AccountHandler) CompleteProfile(w http.ResponseWriter, r *http.Request)
 		}
 		return
 	}
+
+	// Sessions identify the user by username, so a new one needs a new session
+	token, err := h.authSvc.GenerateTokenForUsername(r.Context(), user.Username)
+	if err != nil {
+		handleServiceError(w, r, err)
+		return
+	}
+	h.cookieMgr.SetJWTCookie(w, token)
 	respondJSON(w, http.StatusOK, user)
 }
 

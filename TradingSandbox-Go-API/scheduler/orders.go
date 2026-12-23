@@ -2,17 +2,18 @@ package scheduler
 
 import (
 	"context"
-	"log/slog"
-	"sync/atomic"
 	"time"
 
 	"github.com/bhargavguntupalli/tradingsandbox-go-api/service"
 )
 
+// retryInterval is how often orders still pending while the market is open are retried.
+const retryInterval = time.Minute
+
 type OrderExecutor struct {
 	tradingSvc *service.TradingService
 	priceSvc   *service.PriceService
-	wasOpen    atomic.Bool
+	lastRun    time.Time
 }
 
 func NewOrderExecutor(tradingSvc *service.TradingService, priceSvc *service.PriceService) *OrderExecutor {
@@ -43,12 +44,12 @@ func (e *OrderExecutor) check(ctx context.Context) {
 	}
 
 	if status.IsOpen {
-		// Market just opened — execute queued orders
-		if e.wasOpen.CompareAndSwap(false, true) {
-			slog.Info("market opened, executing queued orders")
+		// Execute queued orders at the open, then retry any that couldn't be filled
+		if time.Since(e.lastRun) >= retryInterval {
 			e.tradingSvc.ExecuteQueuedOrders(ctx)
+			e.lastRun = time.Now()
 		}
 	} else {
-		e.wasOpen.Store(false)
+		e.lastRun = time.Time{}
 	}
 }

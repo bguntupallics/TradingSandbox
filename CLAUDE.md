@@ -7,11 +7,11 @@ TradingSandbox is a paper trading platform. Users start with $100k virtual cash 
 
 | Component | Tech | Port | Dir |
 |-----------|------|------|-----|
-| API | Go 1.23, chi router, pgx | 8080 | `TradingSandbox-Go-API/` |
+| API | Go 1.26, chi router, pgx | 8080 | `TradingSandbox-Go-API/` |
 | Frontend | React 19, TypeScript, Vite, Recharts | 5173 | `TradingSandbox-FrontEnd/` |
 | Data Acquisition | Python 3.12, FastAPI, Alpaca API, yfinance | 8000 | `DataAcquisition/` |
 | Database | PostgreSQL 15 (Docker) | 5432 | — |
-| Infrastructure | Terraform, AWS (ECS/RDS/ALB) | — | `infrastructure/` |
+| Infrastructure | AWS EC2 + Docker Compose, Terraform (`environments/minimal`) | — | `infrastructure/` |
 
 ## Running Locally
 ```bash
@@ -27,7 +27,7 @@ Individual: `make run-api`, `make run-frontend`, `make run-data`
 - **Entry:** `main.go` — wires repos → services → handlers
 - **Layout:** `handler/` (HTTP) → `service/` (business logic) → `repo/` (SQL) → `model/` (structs)
 - **DTOs:** `dto/` for request/response types, separate from `model/`
-- **Auth:** JWT cookies, middleware in `middleware/auth.go`
+- **Auth:** JWT cookies, middleware in `middleware/jwt.go`
 - **WebSocket:** `ws/` hub for live price streaming
 - **Scheduler:** `scheduler/scheduler.go` — cron jobs (snapshots at 4:30 PM ET Mon-Fri, pending order processing, stock split checks)
 - **Config:** `.env` file loaded by `config/config.go`
@@ -43,11 +43,12 @@ Individual: `make run-api`, `make run-frontend`, `make run-data`
 - **Styles:** `src/styles/global.css` — single CSS file, CSS variables for theming
 - **Utils:** `src/utils/chartUtils.ts` — shared chart helpers (market time, tick picking)
 - **Auth:** cookie-based, `credentials: 'include'` on all fetches
-- **Build:** `npx tsc --noEmit` (type check), `npm run build` (production)
+- **Build:** `npx tsc -b` (type check — plain `tsc --noEmit` checks nothing here because of project references), `npm run build` (production)
 - **Test:** `npx vitest run`, lint with `npm run lint`
 
 ### Data Acquisition (`DataAcquisition/`)
-- **Entry:** `src/api.py` — FastAPI app
+- **Entry:** `src/api.py` — FastAPI app, wires the routers
+- **Layout:** `src/routes/` (prices, search, splits), `src/services.py` (HTTP/Alpaca/yfinance clients, caches), `src/models.py`, `src/auth.py`, `src/config.py`
 - **Endpoints:** market bars, latest trades, company info, market status, stock splits
 - **Data sources:** Alpaca (bars, trades, market status), yfinance (company info, splits)
 - **Auth:** API key via SHA256 hash
@@ -87,8 +88,9 @@ Individual: `make run-api`, `make run-frontend`, `make run-data`
 - **Tracking deploys:** `gh run list` to check GitHub Actions status
 
 ## Portfolio History
-- **Cron snapshot:** `scheduler.go` runs at 4:30 PM ET Mon-Fri, calls `SnapshotAllUsersWithHoldings`
+- **Cron snapshot:** `scheduler.go` runs at 4:30 PM ET Mon-Fri, calls `SnapshotAllUsersWithHoldings`, then `FillMissingDays` (replays the user's trades at closing prices for days with no snapshot; never overwrites)
+- **Portfolio value** = cash + cash reserved for queued buys + holdings
 - **Registration/Reset seed:** `seedFlatHistory` in `service/user.go` bulk-inserts 5 years of daily $100k snapshots via `generate_series`
 - **Gap filling:** `GetHistory` in `service/snapshot.go` carries forward last known value for missing days
-- **Bar-based (1D/1W):** `GetBarBasedHistory` computes portfolio value at each market bar timestamp
+- **Intraday (1D/1W):** `RecordIntradayValues` stores each user's value in `portfolio_value_points` every 5 min while the market is open (kept 30 days); `GetIntradayHistory` reads them back, falling back to daily snapshots. Only the latest point is computed live — never reprice current holdings at past prices
 - **API endpoint:** `GET /api/trade/portfolio/history?days=N` (1=intraday, 7=weekly, 30/90/180/365/1825=daily snapshots)

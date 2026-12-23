@@ -1,0 +1,111 @@
+package service
+
+import (
+	"testing"
+	"time"
+
+	"github.com/shopspring/decimal"
+
+	"github.com/bhargavguntupalli/tradingsandbox-go-api/dto"
+	"github.com/bhargavguntupalli/tradingsandbox-go-api/model"
+)
+
+func et(day, hour, min int) time.Time {
+	return time.Date(2026, time.March, day, hour, min, 0, 0, nyLoc)
+}
+
+func TestCarryForward(t *testing.T) {
+	stored := mergeValues(
+		[]portfolioValue{{at: et(3, 16, 0), cash: decimal.NewFromInt(103)}, {at: et(4, 16, 0), cash: decimal.NewFromInt(104)}},
+		[]model.PortfolioValuePoint{
+			{RecordedAt: et(4, 10, 0), CashBalance: decimal.NewFromInt(50), HoldingsValue: decimal.NewFromInt(51)},
+			{RecordedAt: et(5, 10, 0), CashBalance: decimal.NewFromInt(105)},
+		},
+	)
+	slots := []time.Time{et(2, 16, 0), et(4, 9, 30), et(4, 10, 30), et(4, 16, 0), et(5, 9, 30), et(5, 10, 0)}
+	want := []int64{100000, 103, 101, 104, 104, 105}
+
+	for i, v := range carryForward(stored, slots) {
+		if got := v.cash.Add(v.holdings); !got.Equal(decimal.NewFromInt(want[i])) {
+			t.Errorf("%s: got %s, want %d", slots[i], got, want[i])
+		}
+	}
+}
+
+func TestMarketDateUsesEasternTime(t *testing.T) {
+	// 9 PM ET is already the next day in UTC, which is where the server runs.
+	got := marketDate(et(4, 21, 0).UTC())
+	if want := time.Date(2026, time.March, 4, 0, 0, 0, 0, time.UTC); !got.Equal(want) {
+		t.Errorf("got %s, want %s", got, want)
+	}
+}
+
+func TestWeekSlots(t *testing.T) {
+	// Fri Mar 6 to Mon Mar 9 at 11:00, spanning a weekend and the DST change.
+	slots := weekSlots(time.Date(2026, time.March, 6, 0, 0, 0, 0, time.UTC), et(9, 11, 0))
+	if len(slots) != 10 { // 8 on Friday, then 9:30 and 10:30 on Monday
+		t.Fatalf("got %d slots: %v", len(slots), slots)
+	}
+	if !slots[8].Equal(et(9, 9, 30)) {
+		t.Errorf("first Monday slot is %s", slots[8])
+	}
+}
+
+func TestDaySlotsBeforeOpen(t *testing.T) {
+	today := time.Date(2026, time.March, 9, 0, 0, 0, 0, time.UTC)
+	if slots := daySlots(today, et(9, 8, 0)); slots != nil {
+		t.Errorf("got %v, want none", slots)
+	}
+}
+
+func trade(kind, symbol string, qty, cost int64, at time.Time) model.Trade {
+	return model.Trade{Type: kind, Symbol: symbol, Quantity: decimal.NewFromInt(qty), TotalCost: decimal.NewFromInt(cost), ExecutedAt: at}
+}
+
+func TestReplayTradesUsesHoldingsOfThatDay(t *testing.T) {
+	day := func(d int) time.Time { return time.Date(2026, time.March, d, 0, 0, 0, 0, time.UTC) }
+	price := decimal.NewFromInt
+	trades := []model.Trade{
+		trade("BUY", "OLD", 10, 1000, et(3, 10, 0)),
+		trade("SELL", "OLD", 10, 1500, et(5, 10, 0)),
+		trade("BUY", "NEW", 5, 500, et(5, 10, 1)),
+	}
+	closes := map[string]map[time.Time]decimal.Decimal{
+		"OLD": {day(2): price(90), day(3): price(110), day(4): price(120), day(5): price(1)},
+		"NEW": {day(2): price(1), day(3): price(1), day(4): price(1), day(5): price(200)},
+	}
+	// Flat before the first buy; the 6th has no closes (a holiday) and is skipped.
+	want := []int64{100000, 100100, 100200, 101000}
+	got := replayTrades(trades, []time.Time{day(2), day(3), day(4), day(5), day(6)}, closes)
+	if len(got) != len(want) {
+		t.Fatalf("got %d values, want %d", len(got), len(want))
+	}
+	for i, v := range got {
+		if total := v.cash.Add(v.holdings); !total.Equal(decimal.NewFromInt(want[i])) {
+			t.Errorf("%s: got %s, want %d", v.at.Format("Jan 2"), total, want[i])
+		}
+	}
+}
+
+func TestReconciles(t *testing.T) {
+	trades := []model.Trade{trade("BUY", "AAPL", 10, 1000, et(3, 10, 0))}
+	symbol, qty := "AAPL", decimal.NewFromInt(10)
+	position := func(cash, reserved int64) []model.Position {
+		return []model.Position{{CashBalance: decimal.NewFromInt(cash), ReservedCash: decimal.NewFromInt(reserved), Symbol: &symbol, Quantity: &qty}}
+	}
+	if !reconciles(trades, position(94000, 5000)) {
+		t.Error("cash reserved for a queued buy should count")
+	}
+	if reconciles(trades, position(94000, 0)) {
+		t.Error("missing cash should not reconcile")
+	}
+}
+
+func TestParseTradeRequestRejectsFineQuantities(t *testing.T) {
+	for qty, ok := range map[string]bool{"0.01": true, "1.50": true, "2.000": true, "0.004": false, "1.005": false, "0": false, "-1": false} {
+		_, _, err := parseTradeRequest(dto.TradeRequest{Symbol: "AAPL", Type: "BUY", Quantity: decimal.RequireFromString(qty)})
+		if (err == nil) != ok {
+			t.Errorf("%s: err = %v", qty, err)
+		}
+	}
+}

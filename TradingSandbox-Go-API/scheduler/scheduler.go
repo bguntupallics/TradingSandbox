@@ -3,6 +3,7 @@ package scheduler
 import (
 	"context"
 	"log/slog"
+	"time"
 
 	"github.com/robfig/cron/v3"
 
@@ -28,20 +29,44 @@ func (s *Scheduler) Start(ctx context.Context, snapshotSvc *service.SnapshotServ
 	// Start order executor (1-second ticker)
 	go s.orderExec.Run(childCtx)
 
-	// Single cron instance for all scheduled jobs
-	s.cronJobs = cron.New(cron.WithSeconds())
+	// Single cron instance for all scheduled jobs. Specs are in Eastern Time.
+	s.cronJobs = cron.New(
+		cron.WithSeconds(),
+		cron.WithLocation(service.MarketLocation()),
+		cron.WithChain(cron.SkipIfStillRunning(cron.DiscardLogger)),
+	)
 
-	// Portfolio snapshot cron: 4:30 PM ET = 21:30 UTC, Mon-Fri
-	_, err := s.cronJobs.AddFunc("30 30 21 * * 1-5", func() {
+	// Intraday portfolio values: every 5 minutes while the market is open, plus
+	// one reading just after it closes to capture the closing value.
+	wasOpen := false
+	_, err := s.cronJobs.AddFunc("0 */5 9-16 * * 1-5", func() {
+		status, err := s.orderExec.priceSvc.FetchMarketStatus(childCtx)
+		if err != nil {
+			slog.Warn("skipping intraday portfolio values: market status unavailable", "err", err)
+			return
+		}
+		if status.IsOpen || wasOpen {
+			snapshotSvc.RecordIntradayValues(childCtx)
+		}
+		wasOpen = status.IsOpen
+	})
+	if err != nil {
+		slog.Error("failed to schedule intraday value cron", "err", err)
+	}
+
+	// Portfolio snapshot cron: 4:30 PM ET, Mon-Fri
+	_, err = s.cronJobs.AddFunc("30 30 16 * * 1-5", func() {
 		slog.Info("running portfolio snapshot job")
-		snapshotSvc.SnapshotAllUsersWithHoldings(context.Background())
+		snapshotSvc.SnapshotAllUsersWithHoldings(childCtx)
+		snapshotSvc.FillMissingDays(childCtx)
 	})
 	if err != nil {
 		slog.Error("failed to schedule snapshot cron", "err", err)
 	}
 
-	// Stock split cron: 5:00 PM ET = 22:00 UTC, Mon-Fri
-	_, err = s.cronJobs.AddFunc("0 0 22 * * 1-5", func() {
+	// Stock split cron: before the open and after the close, Mon-Fri. Both run
+	// before a value is recorded that would need the new share count.
+	_, err = s.cronJobs.AddFunc("0 15 9,16 * * 1-5", func() {
 		splitSvc.ProcessSplits(context.Background())
 	})
 	if err != nil {
@@ -49,6 +74,15 @@ func (s *Scheduler) Start(ctx context.Context, snapshotSvc *service.SnapshotServ
 	}
 
 	s.cronJobs.Start()
+
+	// Catch up on days missed while the server was down, once dependencies are up
+	go func() {
+		select {
+		case <-childCtx.Done():
+		case <-time.After(2 * time.Minute):
+			snapshotSvc.FillMissingDays(childCtx)
+		}
+	}()
 
 	slog.Info("schedulers started")
 }

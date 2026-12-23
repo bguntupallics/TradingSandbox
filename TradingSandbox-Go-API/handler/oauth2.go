@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -178,13 +179,24 @@ func (h *OAuth2Handler) processOAuth2User(r *http.Request, claims *auth.GoogleCl
 		return user, nil
 	}
 
+	// Everything below trusts that the person owns this address
+	if !claims.EmailVerified {
+		return nil, errors.New("Please verify your email with Google first")
+	}
+	email := strings.ToLower(strings.TrimSpace(claims.Email))
+
 	// 2. Find by email - link Google ID
-	user, err = h.userRepo.FindByEmail(ctx, claims.Email)
-	if err == nil && user != nil {
-		googleID := claims.Sub
-		user.GoogleID = &googleID
-		_ = h.userRepo.Update(ctx, user)
-		return user, nil
+	user, err = h.userRepo.FindByEmail(ctx, email)
+	if err != nil {
+		slog.Error("OAuth2 user lookup failed", "err", err)
+		return nil, errors.New("Authentication failed")
+	}
+	if user != nil {
+		if err := h.userRepo.LinkGoogle(ctx, user.ID, claims.Sub); err != nil {
+			slog.Error("failed to link Google account", "userID", user.ID, "err", err)
+			return nil, errors.New("Authentication failed")
+		}
+		return h.userRepo.FindByID(ctx, user.ID)
 	}
 
 	// 3. No existing account
@@ -198,7 +210,7 @@ func (h *OAuth2Handler) processOAuth2User(r *http.Request, claims *auth.GoogleCl
 		return nil, err
 	}
 
-	base := claims.Email[:strings.Index(claims.Email, "@")]
+	base := email[:strings.Index(email, "@")]
 	username := ensureUniqueUsernameOAuth(ctx, h.userRepo, base)
 	googleID := claims.Sub
 	firstName := claims.GivenName
@@ -206,7 +218,7 @@ func (h *OAuth2Handler) processOAuth2User(r *http.Request, claims *auth.GoogleCl
 
 	newUser := &model.User{
 		Username:        username,
-		Email:           claims.Email,
+		Email:           email,
 		FirstName:       firstName,
 		LastName:        lastName,
 		GoogleID:        &googleID,

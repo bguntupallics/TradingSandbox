@@ -5,15 +5,15 @@ import "net/http"
 const JWTCookieName = "jwt"
 
 type CookieManager struct {
-	secure       bool
-	domain       string
+	secure        bool
+	domain        string
 	expirationSec int
 }
 
 func NewCookieManager(secure bool, domain string, expirationMs int64) *CookieManager {
 	return &CookieManager{
-		secure:       secure,
-		domain:       domain,
+		secure:        secure,
+		domain:        domain,
 		expirationSec: int(expirationMs / 1000),
 	}
 }

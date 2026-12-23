@@ -7,6 +7,7 @@ import (
 	"github.com/gorilla/websocket"
 
 	"github.com/bhargavguntupalli/tradingsandbox-go-api/auth"
+	"github.com/bhargavguntupalli/tradingsandbox-go-api/middleware"
 	"github.com/bhargavguntupalli/tradingsandbox-go-api/ws"
 )
 
@@ -19,12 +20,13 @@ var upgrader = websocket.Upgrader{
 }
 
 type WSHandler struct {
-	hub    *ws.Hub
-	jwtMgr *auth.JWTManager
+	hub           *ws.Hub
+	jwtMgr        *auth.JWTManager
+	sessionActive middleware.SessionChecker
 }
 
-func NewWSHandler(hub *ws.Hub, jwtMgr *auth.JWTManager) *WSHandler {
-	return &WSHandler{hub: hub, jwtMgr: jwtMgr}
+func NewWSHandler(hub *ws.Hub, jwtMgr *auth.JWTManager, sessionActive middleware.SessionChecker) *WSHandler {
+	return &WSHandler{hub: hub, jwtMgr: jwtMgr, sessionActive: sessionActive}
 }
 
 // HandleConnect upgrades the HTTP connection to WebSocket with inline JWT auth.
@@ -53,6 +55,11 @@ func (h *WSHandler) HandleConnect(w http.ResponseWriter, r *http.Request) {
 	}
 
 	username := claims.Username
+	if active, err := h.sessionActive(r.Context(), username, claims.IssuedTime()); err != nil || !active {
+		slog.Warn("ws session no longer valid", "user", username, "err", err)
+		http.Error(w, `{"error":"unauthorized"}`, http.StatusUnauthorized)
+		return
+	}
 
 	conn, err := upgrader.Upgrade(w, r, nil)
 	if err != nil {

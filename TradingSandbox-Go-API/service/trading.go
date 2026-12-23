@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -45,15 +46,29 @@ func NewTradingService(
 	}
 }
 
-func (s *TradingService) ExecuteTrade(ctx context.Context, username string, req dto.TradeRequest) (*dto.TradeResult, error) {
-	symbol := strings.ToUpper(strings.TrimSpace(req.Symbol))
-	tradeType := strings.ToUpper(strings.TrimSpace(req.Type))
+// parseTradeRequest validates a request and returns its normalized symbol and type.
+func parseTradeRequest(req dto.TradeRequest) (symbol, tradeType string, err error) {
+	symbol = strings.ToUpper(strings.TrimSpace(req.Symbol))
+	tradeType = strings.ToUpper(strings.TrimSpace(req.Type))
 
 	if tradeType != "BUY" && tradeType != "SELL" {
-		return nil, fmt.Errorf("%w: trade type must be BUY or SELL", ErrInvalidArgument)
+		return "", "", fmt.Errorf("%w: trade type must be BUY or SELL", ErrInvalidArgument)
 	}
 	if req.Quantity.LessThanOrEqual(decimal.Zero) {
-		return nil, fmt.Errorf("%w: quantity must be positive", ErrInvalidArgument)
+		return "", "", fmt.Errorf("%w: quantity must be positive", ErrInvalidArgument)
+	}
+	// Quantities are stored to 2 decimals. Anything finer would be rounded in the
+	// holding but not in the cash paid for it, creating or destroying money.
+	if !req.Quantity.Equal(req.Quantity.Round(2)) {
+		return "", "", fmt.Errorf("%w: quantity can have at most 2 decimal places", ErrInvalidArgument)
+	}
+	return symbol, tradeType, nil
+}
+
+func (s *TradingService) ExecuteTrade(ctx context.Context, username string, req dto.TradeRequest) (*dto.TradeResult, error) {
+	symbol, tradeType, err := parseTradeRequest(req)
+	if err != nil {
+		return nil, err
 	}
 
 	// Check market status
@@ -239,44 +254,52 @@ func (s *TradingService) executeSell(ctx context.Context, tx *sqlx.Tx, user *mod
 	return trade, nil
 }
 
-func (s *TradingService) QueueOrder(ctx context.Context, username string, req dto.TradeRequest) (*dto.PendingOrderDTO, error) {
-	symbol := strings.ToUpper(strings.TrimSpace(req.Symbol))
-	tradeType := strings.ToUpper(strings.TrimSpace(req.Type))
-
-	user, err := s.userRepo.FindByUsername(ctx, username)
-	if err != nil || user == nil {
-		return nil, ErrNotFound
+// QueueOrder saves an order to execute at the next market open. A BUY sets aside
+// its estimated cost now; the difference is settled when it executes.
+func (s *TradingService) QueueOrder(ctx context.Context, username string, req dto.TradeRequest) (*dto.TradeResult, error) {
+	symbol, tradeType, err := parseTradeRequest(req)
+	if err != nil {
+		return nil, err
 	}
 
 	order := &model.PendingOrder{
-		UserID:    user.ID,
 		Symbol:    symbol,
 		Type:      tradeType,
 		Quantity:  req.Quantity,
 		Status:    model.OrderStatusPending,
 		CreatedAt: time.Now(),
 	}
-
 	if tradeType == "BUY" {
-		// Get current price to estimate reservation
 		price, err := s.priceSvc.GetLatestPrice(ctx, symbol)
 		if err != nil {
 			return nil, fmt.Errorf("failed to get price for reservation: %w", err)
 		}
-		reservedAmount := req.Quantity.Mul(price)
-		if user.CashBalance.LessThan(reservedAmount) {
+		reserved := req.Quantity.Mul(price)
+		order.ReservedAmount = &reserved
+	}
+
+	tx, err := s.userRepo.BeginTx(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("begin tx: %w", err)
+	}
+	defer tx.Rollback()
+
+	user, err := s.userRepo.FindByUsernameForUpdate(ctx, tx, username)
+	if err != nil || user == nil {
+		return nil, ErrNotFound
+	}
+	order.UserID = user.ID
+
+	if tradeType == "BUY" {
+		if user.CashBalance.LessThan(*order.ReservedAmount) {
 			return nil, fmt.Errorf("%w: insufficient funds to reserve for order", ErrInsufficientFunds)
 		}
-		order.ReservedAmount = &reservedAmount
-
-		// Deduct reserved amount from balance
-		user.CashBalance = user.CashBalance.Sub(reservedAmount)
-		if err := s.userRepo.Update(ctx, user); err != nil {
-			return nil, err
+		user.CashBalance = user.CashBalance.Sub(*order.ReservedAmount)
+		if err := s.userRepo.UpdateTx(ctx, tx, user); err != nil {
+			return nil, fmt.Errorf("updating user: %w", err)
 		}
-	} else if tradeType == "SELL" {
-		// Validate holding exists with sufficient quantity
-		holding, err := s.holdingRepo.FindByUserAndSymbol(ctx, user.ID, symbol)
+	} else {
+		holding, err := s.holdingRepo.FindByUserAndSymbolTx(ctx, tx, user.ID, symbol)
 		if err != nil {
 			return nil, err
 		}
@@ -285,31 +308,40 @@ func (s *TradingService) QueueOrder(ctx context.Context, username string, req dt
 		}
 	}
 
-	if err := s.pendingOrderRepo.Create(ctx, order); err != nil {
+	if err := s.pendingOrderRepo.CreateTx(ctx, tx, order); err != nil {
 		return nil, err
 	}
-
-	// Notification
-	notif := &model.Notification{
-		UserID:    user.ID,
-		Type:      model.NotifOrderQueued,
-		Title:     fmt.Sprintf("Order Queued: %s %s", tradeType, symbol),
-		Message:   fmt.Sprintf("Your %s order for %s shares of %s has been queued and will execute when the market opens.", tradeType, req.Quantity.StringFixed(2), symbol),
-		IsRead:    false,
-		CreatedAt: time.Now(),
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("commit: %w", err)
 	}
-	_ = s.notifRepo.Create(ctx, notif)
 
-	return pendingOrderToDTO(order), nil
+	s.notify(ctx, user.ID, model.NotifOrderQueued,
+		fmt.Sprintf("Order Queued: %s %s", tradeType, symbol),
+		fmt.Sprintf("Your %s order for %s shares of %s has been queued and will execute when the market opens.", tradeType, req.Quantity.StringFixed(2), symbol))
+
+	return &dto.TradeResult{
+		Symbol:               symbol,
+		Type:                 tradeType,
+		Quantity:             req.Quantity,
+		RemainingCashBalance: user.CashBalance,
+		Queued:               true,
+	}, nil
 }
 
 func (s *TradingService) CancelPendingOrder(ctx context.Context, username string, orderID int64) error {
-	user, err := s.userRepo.FindByUsername(ctx, username)
+	tx, err := s.userRepo.BeginTx(ctx)
+	if err != nil {
+		return fmt.Errorf("begin tx: %w", err)
+	}
+	defer tx.Rollback()
+
+	// Lock the user before reading the order, so the status check below can't race
+	// with another cancellation or with the order executing.
+	user, err := s.userRepo.FindByUsernameForUpdate(ctx, tx, username)
 	if err != nil || user == nil {
 		return ErrNotFound
 	}
-
-	order, err := s.pendingOrderRepo.FindByID(ctx, orderID)
+	order, err := s.pendingOrderRepo.FindByIDTx(ctx, tx, orderID)
 	if err != nil || order == nil {
 		return ErrNotFound
 	}
@@ -320,33 +352,30 @@ func (s *TradingService) CancelPendingOrder(ctx context.Context, username string
 		return fmt.Errorf("%w: order is not pending", ErrInvalidArgument)
 	}
 
-	// Refund reserved amount for BUY orders
-	if order.Type == "BUY" && order.ReservedAmount != nil {
-		user.CashBalance = user.CashBalance.Add(*order.ReservedAmount)
-		if err := s.userRepo.Update(ctx, user); err != nil {
-			return err
-		}
-	}
-
-	order.Status = model.OrderStatusCancelled
-	reason := "Cancelled by user"
-	order.CancelReason = &reason
-	if err := s.pendingOrderRepo.Update(ctx, order); err != nil {
+	if err := s.closeUnfilledOrder(ctx, tx, user, order, model.OrderStatusCancelled, "Cancelled by user"); err != nil {
 		return err
 	}
-
-	// Notification
-	notif := &model.Notification{
-		UserID:    user.ID,
-		Type:      model.NotifOrderCancelled,
-		Title:     fmt.Sprintf("Order Cancelled: %s %s", order.Type, order.Symbol),
-		Message:   fmt.Sprintf("Your %s order for %s shares of %s has been cancelled.", order.Type, order.Quantity.StringFixed(2), order.Symbol),
-		IsRead:    false,
-		CreatedAt: time.Now(),
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit: %w", err)
 	}
-	_ = s.notifRepo.Create(ctx, notif)
 
+	s.notify(ctx, user.ID, model.NotifOrderCancelled,
+		fmt.Sprintf("Order Cancelled: %s %s", order.Type, order.Symbol),
+		fmt.Sprintf("Your %s order for %s shares of %s has been cancelled.", order.Type, order.Quantity.StringFixed(2), order.Symbol))
 	return nil
+}
+
+// closeUnfilledOrder ends an order without a trade, returning any reserved cash.
+func (s *TradingService) closeUnfilledOrder(ctx context.Context, tx *sqlx.Tx, user *model.User, order *model.PendingOrder, status, reason string) error {
+	if order.ReservedAmount != nil {
+		user.CashBalance = user.CashBalance.Add(*order.ReservedAmount)
+		if err := s.userRepo.UpdateTx(ctx, tx, user); err != nil {
+			return fmt.Errorf("updating user: %w", err)
+		}
+	}
+	order.Status = status
+	order.CancelReason = &reason
+	return s.pendingOrderRepo.UpdateTx(ctx, tx, order)
 }
 
 func (s *TradingService) ExecuteQueuedOrders(ctx context.Context) {
@@ -357,140 +386,100 @@ func (s *TradingService) ExecuteQueuedOrders(ctx context.Context) {
 	}
 
 	for _, order := range orders {
-		if err := s.executeQueuedOrder(ctx, &order); err != nil {
+		if err := s.executeQueuedOrder(ctx, order.ID, order.UserID, order.Symbol); err != nil {
 			slog.Error("failed to execute queued order", "orderID", order.ID, "err", err)
 		}
 	}
 }
 
-func (s *TradingService) executeQueuedOrder(ctx context.Context, order *model.PendingOrder) error {
-	// Get current price
-	price, err := s.priceSvc.GetLatestPrice(ctx, order.Symbol)
+// executeQueuedOrder fills one order at the current price. If it can't be
+// attempted (no price, database error) it stays pending and is retried.
+func (s *TradingService) executeQueuedOrder(ctx context.Context, orderID, userID int64, symbol string) error {
+	price, err := s.priceSvc.GetLatestPrice(ctx, symbol)
 	if err != nil {
-		s.failOrder(ctx, order, fmt.Sprintf("Failed to get price: %v", err))
-		return err
+		return fmt.Errorf("no price for %s: %w", symbol, err)
 	}
 
-	// Get user
-	var user model.User
-	if err := s.userRepo.FindByIDRaw(ctx, order.UserID, &user); err != nil {
-		s.failOrder(ctx, order, "User not found")
-		return err
+	tx, err := s.userRepo.BeginTx(ctx)
+	if err != nil {
+		return fmt.Errorf("begin tx: %w", err)
+	}
+	defer tx.Rollback()
+
+	user, err := s.userRepo.FindByIDForUpdate(ctx, tx, userID)
+	if err != nil {
+		return fmt.Errorf("finding user: %w", err)
+	}
+	order, err := s.pendingOrderRepo.FindByIDTx(ctx, tx, orderID)
+	if err != nil {
+		return fmt.Errorf("finding order: %w", err)
+	}
+	if user == nil || order == nil || order.Status != model.OrderStatusPending {
+		return nil // cancelled or reset in the meantime
 	}
 
-	// Refund reservation first (for BUY orders)
-	if order.Type == "BUY" && order.ReservedAmount != nil {
-		user.CashBalance = user.CashBalance.Add(*order.ReservedAmount)
+	// Fill against the full balance, including the cash set aside for this order.
+	availableUser := *user
+	if order.ReservedAmount != nil {
+		availableUser.CashBalance = user.CashBalance.Add(*order.ReservedAmount)
 	}
-
-	totalCost := order.Quantity.Mul(price)
 	now := time.Now()
-
+	totalCost := order.Quantity.Mul(price)
 	if order.Type == "BUY" {
-		if user.CashBalance.LessThan(totalCost) {
-			s.failOrder(ctx, order, "Insufficient funds at execution time")
-			// Save the refund
-			_ = s.userRepo.Update(ctx, &user)
-			return ErrInsufficientFunds
-		}
-		user.CashBalance = user.CashBalance.Sub(totalCost)
-
-		// Update holding
-		holding, _ := s.holdingRepo.FindByUserAndSymbol(ctx, user.ID, order.Symbol)
-		if holding != nil {
-			oldTotal := holding.Quantity.Mul(holding.AverageCost)
-			newTotal := order.Quantity.Mul(price)
-			combinedQty := holding.Quantity.Add(order.Quantity)
-			holding.AverageCost = oldTotal.Add(newTotal).Div(combinedQty)
-			holding.Quantity = combinedQty
-			// Use direct DB update since we're not in a tx here
-			_, err := s.holdingRepo.UpdateDirect(ctx, holding)
-			if err != nil {
-				return err
-			}
-		} else {
-			_ = s.holdingRepo.CreateDirect(ctx, &model.Holding{
-				UserID:      user.ID,
-				Symbol:      order.Symbol,
-				Quantity:    order.Quantity,
-				AverageCost: price,
-			})
-		}
+		_, err = s.executeBuy(ctx, tx, &availableUser, order.Symbol, order.Quantity, price, totalCost, now)
 	} else {
-		// SELL
-		holding, _ := s.holdingRepo.FindByUserAndSymbol(ctx, user.ID, order.Symbol)
-		if holding == nil || holding.Quantity.LessThan(order.Quantity) {
-			s.failOrder(ctx, order, "Insufficient shares at execution time")
-			if order.ReservedAmount != nil {
-				_ = s.userRepo.Update(ctx, &user)
-			}
-			return ErrInsufficientShares
-		}
-		user.CashBalance = user.CashBalance.Add(totalCost)
-
-		remaining := holding.Quantity.Sub(order.Quantity)
-		if remaining.IsZero() {
-			_ = s.holdingRepo.DeleteDirect(ctx, holding.ID)
-		} else {
-			holding.Quantity = remaining
-			_, _ = s.holdingRepo.UpdateDirect(ctx, holding)
-		}
+		_, err = s.executeSell(ctx, tx, &availableUser, order.Symbol, order.Quantity, price, totalCost, now)
 	}
 
-	// Save user
-	if err := s.userRepo.Update(ctx, &user); err != nil {
+	if errors.Is(err, ErrInsufficientFunds) || errors.Is(err, ErrInsufficientShares) {
+		reason := "Insufficient funds at execution time"
+		if errors.Is(err, ErrInsufficientShares) {
+			reason = "Insufficient shares at execution time"
+		}
+		if err := s.closeUnfilledOrder(ctx, tx, user, order, model.OrderStatusFailed, reason); err != nil {
+			return err
+		}
+		if err := tx.Commit(); err != nil {
+			return fmt.Errorf("commit: %w", err)
+		}
+		s.notify(ctx, user.ID, model.NotifOrderFailed, fmt.Sprintf("Order Failed: %s %s", order.Type, order.Symbol), reason)
+		return nil
+	}
+	if err != nil {
 		return err
 	}
 
-	// Record trade
-	trade := &model.Trade{
-		UserID:        user.ID,
-		Symbol:        order.Symbol,
-		Type:          order.Type,
-		Quantity:      order.Quantity,
-		PricePerShare: price,
-		TotalCost:     totalCost,
-		ExecutedAt:    now,
+	if err := s.userRepo.UpdateTx(ctx, tx, &availableUser); err != nil {
+		return fmt.Errorf("updating user: %w", err)
 	}
-	_ = s.tradeRepo.CreateDirect(ctx, trade)
-
-	// Update order
 	order.Status = model.OrderStatusExecuted
 	order.ExecutedAt = &now
 	order.ExecutedPrice = &price
-	_ = s.pendingOrderRepo.Update(ctx, order)
-
-	// Notification
-	notif := &model.Notification{
-		UserID:    user.ID,
-		Type:      model.NotifOrderExecuted,
-		Title:     fmt.Sprintf("Queued Order Executed: %s %s", order.Type, order.Symbol),
-		Message:   fmt.Sprintf("Your queued %s order for %s shares of %s executed at $%s", order.Type, order.Quantity.StringFixed(2), order.Symbol, price.StringFixed(2)),
-		IsRead:    false,
-		CreatedAt: time.Now(),
+	if err := s.pendingOrderRepo.UpdateTx(ctx, tx, order); err != nil {
+		return fmt.Errorf("updating order: %w", err)
 	}
-	_ = s.notifRepo.Create(ctx, notif)
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit: %w", err)
+	}
 
-	// Snapshot
-	_ = s.snapshotSvc.TakeSnapshot(ctx, &user)
-
+	s.notify(ctx, user.ID, model.NotifOrderExecuted,
+		fmt.Sprintf("Queued Order Executed: %s %s", order.Type, order.Symbol),
+		fmt.Sprintf("Your queued %s order for %s shares of %s executed at $%s", order.Type, order.Quantity.StringFixed(2), order.Symbol, price.StringFixed(2)))
+	_ = s.snapshotSvc.TakeSnapshot(ctx, user) // logs its own failures
 	return nil
 }
 
-func (s *TradingService) failOrder(ctx context.Context, order *model.PendingOrder, reason string) {
-	order.Status = model.OrderStatusFailed
-	order.CancelReason = &reason
-	_ = s.pendingOrderRepo.Update(ctx, order)
-
-	notif := &model.Notification{
-		UserID:    order.UserID,
-		Type:      model.NotifOrderFailed,
-		Title:     fmt.Sprintf("Order Failed: %s %s", order.Type, order.Symbol),
-		Message:   reason,
-		IsRead:    false,
+// notify creates a notification, best effort.
+func (s *TradingService) notify(ctx context.Context, userID int64, kind, title, message string) {
+	if err := s.notifRepo.Create(ctx, &model.Notification{
+		UserID:    userID,
+		Type:      kind,
+		Title:     title,
+		Message:   message,
 		CreatedAt: time.Now(),
+	}); err != nil {
+		slog.Warn("failed to create notification", "userID", userID, "type", kind, "err", err)
 	}
-	_ = s.notifRepo.Create(ctx, notif)
 }
 
 func (s *TradingService) GetPortfolio(ctx context.Context, username string) (*dto.PortfolioDTO, error) {
@@ -499,16 +488,25 @@ func (s *TradingService) GetPortfolio(ctx context.Context, username string) (*dt
 		return nil, ErrNotFound
 	}
 
-	holdings, err := s.holdingRepo.FindByUser(ctx, user.ID)
+	// Cash, reservations and holdings come from one query so the total is consistent.
+	positions, err := s.snapshotSvc.snapshotRepo.FindPositions(ctx, user.ID)
 	if err != nil {
 		return nil, err
 	}
+	if len(positions) == 0 {
+		return nil, ErrNotFound
+	}
+	cash, reserved := positions[0].CashBalance, positions[0].ReservedCash
 
 	holdingsValue := decimal.Zero
 	totalCostBasis := decimal.Zero
-	holdingDTOs := make([]dto.HoldingDTO, 0, len(holdings))
+	holdingDTOs := make([]dto.HoldingDTO, 0, len(positions))
 
-	for _, h := range holdings {
+	for _, p := range positions {
+		if p.Symbol == nil {
+			continue
+		}
+		h := model.Holding{Symbol: *p.Symbol, Quantity: *p.Quantity, AverageCost: *p.AverageCost}
 		currentPrice := h.AverageCost // fallback
 		trade, err := s.priceSvc.GetLatestTrade(ctx, h.Symbol)
 		if err == nil && trade != nil {
@@ -537,11 +535,12 @@ func (s *TradingService) GetPortfolio(ctx context.Context, username string) (*dt
 		})
 	}
 
-	totalPortfolio := user.CashBalance.Add(holdingsValue)
+	totalPortfolio := cash.Add(reserved).Add(holdingsValue)
 	totalGainLoss := holdingsValue.Sub(totalCostBasis)
 
 	return &dto.PortfolioDTO{
-		CashBalance:         user.CashBalance,
+		CashBalance:         cash,
+		ReservedCash:        reserved,
 		HoldingsValue:       holdingsValue,
 		TotalPortfolioValue: totalPortfolio,
 		TotalGainLoss:       totalGainLoss,

@@ -17,7 +17,7 @@ router = APIRouter()
 
 
 @router.get("/search/{query}", response_model=StockSearchResult)
-@limiter.limit("60/minute")
+@limiter.limit("300/minute")
 def search_stocks(query: str, request: Request, limit: int = 10):
     """Search for stocks by symbol or name.
 
@@ -59,7 +59,7 @@ def search_stocks(query: str, request: Request, limit: int = 10):
 
 
 @router.get("/validate/{symbol}")
-@limiter.limit("60/minute")
+@limiter.limit("300/minute")
 def validate_stock_symbol(symbol: str, request: Request):
     """Validate if a stock symbol exists and is tradable.
 
@@ -94,7 +94,7 @@ def validate_stock_symbol(symbol: str, request: Request):
 
 
 @router.get("/company-info/{symbol}", response_model=CompanyInfo)
-@limiter.limit("20/minute")
+@limiter.limit("60/minute")
 def get_company_info(symbol: str, request: Request):
     """Get company info and key statistics for a stock symbol."""
     symbol = validate_symbol(symbol)

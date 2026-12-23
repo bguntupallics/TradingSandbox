@@ -22,7 +22,7 @@ router = APIRouter()
 
 
 @router.get("/latest-trade/{symbol}", response_model=SimplifiedTrade, response_model_by_alias=False)
-@limiter.limit("30/minute")
+@limiter.limit("120/minute")
 def get_latest_trade(symbol: str, request: Request):
     """Get the latest trade data for a specific stock symbol"""
     symbol = validate_symbol(symbol)
@@ -53,7 +53,7 @@ def get_latest_trade(symbol: str, request: Request):
 
 
 @router.get("/bars/{symbol}", response_model=BarData)
-@limiter.limit("20/minute")
+@limiter.limit("120/minute")
 def get_stock_bars(
         symbol: str,
         start_date: str,
@@ -127,7 +127,7 @@ def get_stock_bars(
 
 
 @router.get("/market-status", response_model=MarketStatus)
-@limiter.limit("30/minute")
+@limiter.limit("120/minute")
 def get_market_status(request: Request):
     """Return current market open status and upcoming open/close times."""
     cache_key = "market_status"
