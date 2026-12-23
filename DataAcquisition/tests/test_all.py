@@ -11,31 +11,27 @@ Covers:
   - Pydantic model validation for SimplifiedTrade, BarData, MarketStatus
 """
 
-import os
 from datetime import datetime
 
 import pytest
 import requests
-from dotenv import load_dotenv
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-import src.api as api_module
-from src.api import (
+from tests.conftest import TEST_ACCESS_KEY
+import src.services as services_module
+from src.api import app
+from src.models import (
     BarData,
     MarketStatus,
     SimplifiedTrade,
     StockSuggestion,
     StockSearchResult,
-    app,
 )
-
-load_dotenv()
-ACCESS_KEY = os.getenv("ACCESS_KEY")
 
 client = TestClient(app)
 
-AUTH_HEADER = {"X-ACCESS-KEY": ACCESS_KEY}
+AUTH_HEADER = {"X-ACCESS-KEY": TEST_ACCESS_KEY}
 
 
 # ---------------------------------------------------------------------------
@@ -141,7 +137,7 @@ class TestRootEndpoint:
 class TestLatestTrade:
     def test_success(self, monkeypatch):
         monkeypatch.setattr(
-            api_module.http_session, "get",
+            services_module.http_session, "get",
             lambda url, headers, timeout=None: DummyResponse(SAMPLE_TRADE_PAYLOAD, 200),
         )
         resp = client.get("/latest-trade/AMZN", headers=AUTH_HEADER)
@@ -157,7 +153,7 @@ class TestLatestTrade:
         """The endpoint sets response_model_by_alias=False, so keys should be
         ``price``, ``timestamp``, ``volume`` -- not ``p``, ``t``, ``s``."""
         monkeypatch.setattr(
-            api_module.http_session, "get",
+            services_module.http_session, "get",
             lambda url, headers, timeout=None: DummyResponse(SAMPLE_TRADE_PAYLOAD, 200),
         )
         resp = client.get("/latest-trade/AAPL", headers=AUTH_HEADER)
@@ -172,7 +168,7 @@ class TestLatestTrade:
     def test_api_failure_non_200(self, monkeypatch):
         """When Alpaca returns a non-200 status, it should be forwarded."""
         monkeypatch.setattr(
-            api_module.http_session, "get",
+            services_module.http_session, "get",
             lambda url, headers, timeout=None: DummyResponse({"detail": "Unauthorized"}, 401),
         )
         resp = client.get("/latest-trade/AMZN", headers=AUTH_HEADER)
@@ -181,7 +177,7 @@ class TestLatestTrade:
 
     def test_api_failure_500(self, monkeypatch):
         monkeypatch.setattr(
-            api_module.http_session, "get",
+            services_module.http_session, "get",
             lambda url, headers, timeout=None: DummyResponse({"message": "Server Error"}, 500),
         )
         resp = client.get("/latest-trade/TSLA", headers=AUTH_HEADER)
@@ -193,7 +189,7 @@ class TestLatestTrade:
         def exploding_get(url, headers, timeout=None):
             raise requests.exceptions.ConnectionError("DNS resolution failed")
 
-        monkeypatch.setattr(api_module.http_session, "get", exploding_get)
+        monkeypatch.setattr(services_module.http_session, "get", exploding_get)
         resp = client.get("/latest-trade/AMZN", headers=AUTH_HEADER)
         assert resp.status_code == 503
         assert resp.json()["detail"] == "Alpaca API temporarily unavailable"
@@ -202,7 +198,7 @@ class TestLatestTrade:
         def timeout_get(url, headers, timeout=None):
             raise requests.exceptions.Timeout("Request timed out")
 
-        monkeypatch.setattr(api_module.http_session, "get", timeout_get)
+        monkeypatch.setattr(services_module.http_session, "get", timeout_get)
         resp = client.get("/latest-trade/GOOG", headers=AUTH_HEADER)
         assert resp.status_code == 503
         assert resp.json()["detail"] == "Alpaca API temporarily unavailable"
@@ -211,7 +207,7 @@ class TestLatestTrade:
         """Ensure path parameter for different symbols is accepted."""
         for symbol in ("AAPL", "MSFT", "TSLA", "GOOG"):
             monkeypatch.setattr(
-                api_module.http_session, "get",
+                services_module.http_session, "get",
                 lambda url, headers, timeout=None: DummyResponse(SAMPLE_TRADE_PAYLOAD, 200),
             )
             resp = client.get(f"/latest-trade/{symbol}", headers=AUTH_HEADER)
@@ -252,7 +248,7 @@ class TestAPIKeyAuth:
     def test_valid_key_accepted(self, monkeypatch):
         """Prove that the real ACCESS_KEY passes auth."""
         monkeypatch.setattr(
-            api_module.http_session, "get",
+            services_module.http_session, "get",
             lambda url, headers, timeout=None: DummyResponse(SAMPLE_TRADE_PAYLOAD, 200),
         )
         resp = client.get("/latest-trade/AMZN", headers=AUTH_HEADER)
@@ -271,7 +267,7 @@ class TestBarsEndpoint:
         """Patch the Alpaca StockHistoricalDataClient.get_stock_bars for
         every test in this class."""
         monkeypatch.setattr(
-            api_module.client, "get_stock_bars",
+            services_module.client, "get_stock_bars",
             lambda req: DummyBarsResult(SAMPLE_BARS_DATA),
         )
 
@@ -397,7 +393,7 @@ class TestBarsEndpoint:
     def test_bars_internal_error(self, monkeypatch):
         """When the Alpaca client raises an exception, we get 500."""
         monkeypatch.setattr(
-            api_module.client, "get_stock_bars",
+            services_module.client, "get_stock_bars",
             lambda req: (_ for _ in ()).throw(Exception("Alpaca SDK exploded")),
         )
         resp = client.get(
@@ -415,7 +411,7 @@ class TestBarsEndpoint:
 class TestMarketStatus:
     def test_success(self, monkeypatch):
         monkeypatch.setattr(
-            api_module.http_session, "get",
+            services_module.http_session, "get",
             lambda url, headers, timeout=None: DummyResponse(SAMPLE_MARKET_STATUS_PAYLOAD, 200),
         )
         resp = client.get("/market-status", headers=AUTH_HEADER)
@@ -432,7 +428,7 @@ class TestMarketStatus:
             "next_close": "2025-07-14T16:00:00-04:00",
         }
         monkeypatch.setattr(
-            api_module.http_session, "get",
+            services_module.http_session, "get",
             lambda url, headers, timeout=None: DummyResponse(payload, 200),
         )
         resp = client.get("/market-status", headers=AUTH_HEADER)
@@ -441,7 +437,7 @@ class TestMarketStatus:
 
     def test_api_failure_non_200(self, monkeypatch):
         monkeypatch.setattr(
-            api_module.http_session, "get",
+            services_module.http_session, "get",
             lambda url, headers, timeout=None: DummyResponse({"message": "Bad Request"}, 400),
         )
         resp = client.get("/market-status", headers=AUTH_HEADER)
@@ -450,7 +446,7 @@ class TestMarketStatus:
 
     def test_api_failure_401(self, monkeypatch):
         monkeypatch.setattr(
-            api_module.http_session, "get",
+            services_module.http_session, "get",
             lambda url, headers, timeout=None: DummyResponse({"message": "Unauthorized"}, 401),
         )
         resp = client.get("/market-status", headers=AUTH_HEADER)
@@ -461,7 +457,7 @@ class TestMarketStatus:
         def exploding_get(url, headers, timeout=None):
             raise requests.exceptions.ConnectionError("Connection refused")
 
-        monkeypatch.setattr(api_module.http_session, "get", exploding_get)
+        monkeypatch.setattr(services_module.http_session, "get", exploding_get)
         resp = client.get("/market-status", headers=AUTH_HEADER)
         assert resp.status_code == 503
         assert resp.json()["detail"] == "Alpaca API temporarily unavailable"
@@ -470,14 +466,14 @@ class TestMarketStatus:
         def timeout_get(url, headers, timeout=None):
             raise requests.exceptions.Timeout("Read timed out")
 
-        monkeypatch.setattr(api_module.http_session, "get", timeout_get)
+        monkeypatch.setattr(services_module.http_session, "get", timeout_get)
         resp = client.get("/market-status", headers=AUTH_HEADER)
         assert resp.status_code == 503
         assert resp.json()["detail"] == "Alpaca API temporarily unavailable"
 
 
 # ===========================================================================
-# 8. Pydantic model validation -- SimplifiedTrade
+# 7. Pydantic model validation -- SimplifiedTrade
 # ===========================================================================
 
 class TestSimplifiedTradeModel:
@@ -538,7 +534,7 @@ class TestSimplifiedTradeModel:
 
 
 # ===========================================================================
-# 9. Pydantic model validation -- BarData
+# 8. Pydantic model validation -- BarData
 # ===========================================================================
 
 class TestBarDataModel:
@@ -605,7 +601,7 @@ class TestBarDataModel:
 
 
 # ===========================================================================
-# 10. Pydantic model validation -- MarketStatus
+# 9. Pydantic model validation -- MarketStatus
 # ===========================================================================
 
 class TestMarketStatusModel:
@@ -677,7 +673,7 @@ class TestMarketStatusModel:
 
 
 # ===========================================================================
-# 12. Stock search endpoint
+# 10. Stock search endpoint
 # ===========================================================================
 
 SAMPLE_ASSETS_RESPONSE = [
@@ -741,7 +737,7 @@ class TestSearchStocks:
 
     def test_search_returns_matches(self, monkeypatch):
         monkeypatch.setattr(
-            api_module.http_session, "get",
+            services_module.http_session, "get",
             lambda url, headers, params=None, timeout=None: DummyResponse(SAMPLE_ASSETS_RESPONSE, 200),
         )
         resp = client.get("/search/A", headers=AUTH_HEADER)
@@ -758,7 +754,7 @@ class TestSearchStocks:
     def test_search_exact_match_first(self, monkeypatch):
         """Exact symbol matches should appear first."""
         monkeypatch.setattr(
-            api_module.http_session, "get",
+            services_module.http_session, "get",
             lambda url, headers, params=None, timeout=None: DummyResponse(SAMPLE_ASSETS_RESPONSE, 200),
         )
         resp = client.get("/search/AMD", headers=AUTH_HEADER)
@@ -770,7 +766,7 @@ class TestSearchStocks:
 
     def test_search_respects_limit(self, monkeypatch):
         monkeypatch.setattr(
-            api_module.http_session, "get",
+            services_module.http_session, "get",
             lambda url, headers, params=None, timeout=None: DummyResponse(SAMPLE_ASSETS_RESPONSE, 200),
         )
         resp = client.get("/search/A?limit=2", headers=AUTH_HEADER)
@@ -781,7 +777,7 @@ class TestSearchStocks:
     def test_search_single_char(self, monkeypatch):
         """Single character queries should return matching results."""
         monkeypatch.setattr(
-            api_module.http_session, "get",
+            services_module.http_session, "get",
             lambda url, headers, params=None, timeout=None: DummyResponse(SAMPLE_ASSETS_RESPONSE, 200),
         )
         resp = client.get("/search/A", headers=AUTH_HEADER)
@@ -792,7 +788,7 @@ class TestSearchStocks:
 
     def test_search_no_matches(self, monkeypatch):
         monkeypatch.setattr(
-            api_module.http_session, "get",
+            services_module.http_session, "get",
             lambda url, headers, params=None, timeout=None: DummyResponse([], 200),
         )
         resp = client.get("/search/XYZ123", headers=AUTH_HEADER)
@@ -801,22 +797,22 @@ class TestSearchStocks:
         assert body["suggestions"] == []
 
     def test_search_api_failure(self, monkeypatch):
-        monkeypatch.setattr(
-            api_module.http_session, "get",
-            lambda url, headers, params=None, timeout=None: DummyResponse({}, 500),
-        )
-        resp = client.get("/search/AAPL", headers=AUTH_HEADER)
-        assert resp.status_code == 500
-        assert "Failed to fetch" in resp.json()["detail"]
+        """When asset cache loading fails, search returns 503."""
+        def failing_get_assets():
+            raise Exception("Asset cache unavailable")
 
-    def test_search_request_exception_returns_503(self, monkeypatch):
-        def exploding_get(url, headers, params=None, timeout=None):
-            raise requests.exceptions.ConnectionError("Connection failed")
-
-        monkeypatch.setattr(api_module.http_session, "get", exploding_get)
+        monkeypatch.setattr(services_module, "get_assets", failing_get_assets)
         resp = client.get("/search/AAPL", headers=AUTH_HEADER)
         assert resp.status_code == 503
-        assert resp.json()["detail"] == "Alpaca API temporarily unavailable"
+        assert "unavailable" in resp.json()["detail"].lower()
+
+    def test_search_request_exception_returns_503(self, monkeypatch):
+        def failing_get_assets():
+            raise requests.exceptions.ConnectionError("Connection failed")
+
+        monkeypatch.setattr(services_module, "get_assets", failing_get_assets)
+        resp = client.get("/search/AAPL", headers=AUTH_HEADER)
+        assert resp.status_code == 503
 
     def test_search_requires_auth(self):
         resp = client.get("/search/AAPL")
@@ -824,7 +820,7 @@ class TestSearchStocks:
 
     def test_search_suggestion_structure(self, monkeypatch):
         monkeypatch.setattr(
-            api_module.http_session, "get",
+            services_module.http_session, "get",
             lambda url, headers, params=None, timeout=None: DummyResponse(SAMPLE_ASSETS_RESPONSE, 200),
         )
         resp = client.get("/search/AAPL", headers=AUTH_HEADER)
@@ -837,46 +833,20 @@ class TestSearchStocks:
 
 
 # ===========================================================================
-# 13. Stock validation endpoint
+# 11. Stock validation endpoint
 # ===========================================================================
 
-SAMPLE_VALID_ASSET = {
-    "id": "asset-id-1",
-    "class": "us_equity",
-    "exchange": "NASDAQ",
-    "symbol": "AAPL",
-    "name": "Apple Inc.",
-    "status": "active",
-    "tradable": True,
-    "marginable": True,
-    "shortable": True,
-    "easy_to_borrow": True,
-    "fractionable": True,
-}
-
-SAMPLE_NONTRADABLE_ASSET = {
-    "id": "asset-id-2",
-    "class": "us_equity",
-    "exchange": "OTC",
-    "symbol": "FAKE",
-    "name": "Fake Corp",
-    "status": "active",
-    "tradable": False,
-    "marginable": False,
-    "shortable": False,
-    "easy_to_borrow": False,
-    "fractionable": False,
-}
+CACHED_ASSETS_FOR_VALIDATE = [
+    {"symbol": "AAPL", "name": "Apple Inc.", "name_upper": "APPLE INC.", "exchange": "NASDAQ"},
+    {"symbol": "AMZN", "name": "Amazon.com Inc.", "name_upper": "AMAZON.COM INC.", "exchange": "NASDAQ"},
+]
 
 
 class TestValidateSymbol:
     """Tests for GET /validate/{symbol}."""
 
     def test_validate_success(self, monkeypatch):
-        monkeypatch.setattr(
-            api_module.http_session, "get",
-            lambda url, headers, timeout=None: DummyResponse(SAMPLE_VALID_ASSET, 200),
-        )
+        monkeypatch.setattr(services_module, "get_assets", lambda: CACHED_ASSETS_FOR_VALIDATE)
         resp = client.get("/validate/AAPL", headers=AUTH_HEADER)
         assert resp.status_code == 200
         body = resp.json()
@@ -888,52 +858,32 @@ class TestValidateSymbol:
 
     def test_validate_lowercase_converted(self, monkeypatch):
         """Symbol should be uppercased."""
-        monkeypatch.setattr(
-            api_module.http_session, "get",
-            lambda url, headers, timeout=None: DummyResponse(SAMPLE_VALID_ASSET, 200),
-        )
+        monkeypatch.setattr(services_module, "get_assets", lambda: CACHED_ASSETS_FOR_VALIDATE)
         resp = client.get("/validate/aapl", headers=AUTH_HEADER)
         assert resp.status_code == 200
         assert resp.json()["symbol"] == "AAPL"
 
     def test_validate_not_found(self, monkeypatch):
-        monkeypatch.setattr(
-            api_module.http_session, "get",
-            lambda url, headers, timeout=None: DummyResponse({"message": "asset not found"}, 404),
-        )
-        resp = client.get("/validate/NOTREAL", headers=AUTH_HEADER)
+        monkeypatch.setattr(services_module, "get_assets", lambda: CACHED_ASSETS_FOR_VALIDATE)
+        resp = client.get("/validate/NOPE", headers=AUTH_HEADER)
         assert resp.status_code == 404
         body = resp.json()
         assert "not found" in body["detail"].lower()
 
-    def test_validate_not_tradable(self, monkeypatch):
-        """Asset exists but is not tradable."""
-        monkeypatch.setattr(
-            api_module.http_session, "get",
-            lambda url, headers, timeout=None: DummyResponse(SAMPLE_NONTRADABLE_ASSET, 200),
-        )
+    def test_validate_not_in_tradable_list(self, monkeypatch):
+        """Symbol not in the tradable asset list returns 404."""
+        monkeypatch.setattr(services_module, "get_assets", lambda: CACHED_ASSETS_FOR_VALIDATE)
         resp = client.get("/validate/FAKE", headers=AUTH_HEADER)
         assert resp.status_code == 404
-        body = resp.json()
-        assert "not currently tradable" in body["detail"]
 
-    def test_validate_api_failure(self, monkeypatch):
-        monkeypatch.setattr(
-            api_module.http_session, "get",
-            lambda url, headers, timeout=None: DummyResponse({}, 500),
-        )
-        resp = client.get("/validate/AAPL", headers=AUTH_HEADER)
-        assert resp.status_code == 500
-        assert "Failed to validate" in resp.json()["detail"]
+    def test_validate_asset_cache_failure(self, monkeypatch):
+        """When the asset cache fails to load, validate returns 503."""
+        def failing_get_assets():
+            raise Exception("Cache unavailable")
 
-    def test_validate_request_exception_returns_503(self, monkeypatch):
-        def exploding_get(url, headers, timeout=None):
-            raise requests.exceptions.Timeout("Request timed out")
-
-        monkeypatch.setattr(api_module.http_session, "get", exploding_get)
+        monkeypatch.setattr(services_module, "get_assets", failing_get_assets)
         resp = client.get("/validate/AAPL", headers=AUTH_HEADER)
         assert resp.status_code == 503
-        assert resp.json()["detail"] == "Alpaca API temporarily unavailable"
 
     def test_validate_requires_auth(self):
         resp = client.get("/validate/AAPL")
@@ -941,7 +891,7 @@ class TestValidateSymbol:
 
 
 # ===========================================================================
-# 14. Pydantic model validation -- StockSuggestion and StockSearchResult
+# 12. Pydantic model validation -- StockSuggestion and StockSearchResult
 # ===========================================================================
 
 class TestStockSuggestionModel:
