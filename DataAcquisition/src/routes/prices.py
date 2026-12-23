@@ -1,4 +1,5 @@
 import logging
+import re
 from datetime import datetime
 from typing import Optional
 
@@ -19,6 +20,9 @@ logger = logging.getLogger(__name__)
 limiter = Limiter(key_func=get_remote_address)
 
 router = APIRouter()
+
+# Includes share classes such as BRK.B
+TICKER_PATTERN = re.compile(r"^[A-Z]{1,5}(\.[A-Z]{1,2})?$")
 
 
 @router.get("/latest-trade/{symbol}", response_model=SimplifiedTrade, response_model_by_alias=False)
@@ -50,6 +54,38 @@ def get_latest_trade(symbol: str, request: Request):
             status_code=503,
             detail="Alpaca API temporarily unavailable"
         )
+
+
+@router.get("/latest-trades", response_model=dict[str, SimplifiedTrade], response_model_by_alias=False)
+@limiter.limit("120/minute")
+def get_latest_trades(symbols: str, request: Request):
+    """Get the latest trades for comma-separated symbols, using one upstream request.
+
+    Never served from cache. Symbols without a price are left out of the result.
+    """
+    # One malformed symbol makes Alpaca reject the whole request
+    wanted = sorted({s for s in symbols.upper().split(",") if TICKER_PATTERN.match(s)})
+    if not wanted:
+        return {}
+    if len(wanted) > 200:
+        raise HTTPException(status_code=400, detail="Too many symbols (max 200)")
+
+    try:
+        response = services.http_session.get(
+            "https://data.alpaca.markets/v2/stocks/trades/latest",
+            params={"symbols": ",".join(wanted), "feed": "iex", "currency": "USD"},
+            headers=ALPACA_HEADERS,
+            timeout=10,
+        )
+    except requests.exceptions.RequestException:
+        logger.exception("Error fetching latest trades")
+        raise HTTPException(status_code=503, detail="Alpaca API temporarily unavailable")
+    if response.status_code != 200:
+        raise HTTPException(status_code=response.status_code, detail="Failed to fetch data from Alpaca")
+
+    trades = response.json().get("trades") or {}
+    services.latest_trade_cache.update(trades)
+    return trades
 
 
 @router.get("/bars/{symbol}", response_model=BarData)

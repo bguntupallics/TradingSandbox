@@ -517,6 +517,8 @@ button:disabled {
 6.5 Unified Chart
 --------------------------------------------------------------*/
 .unified-chart { position: relative; }
+/* Keep the plot wide and shallow at any width, so small moves don't look like cliffs */
+.unified-chart-plot { height: clamp(180px, 26vw, 240px); }
 .unified-chart-empty { text-align: center; padding: 3rem 0; }
 .unified-chart-footer { display: flex; justify-content: center; margin-top: 0.5rem; }
 .unified-chart-footer .time-period-selector { margin: 0; }

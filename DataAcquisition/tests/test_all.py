@@ -218,6 +218,35 @@ class TestLatestTrade:
 # 4. API key authentication
 # ===========================================================================
 
+class TestLatestTrades:
+    def test_fetches_every_symbol_in_one_request(self, monkeypatch):
+        calls = []
+
+        def fake_get(url, params, headers, timeout=None):
+            calls.append(params["symbols"])
+            return DummyResponse({"trades": {"AAPL": SAMPLE_TRADE_PAYLOAD["trade"]}}, 200)
+
+        monkeypatch.setattr(services_module.http_session, "get", fake_get)
+        # A malformed symbol would make Alpaca reject the rest, so it is dropped
+        resp = client.get("/latest-trades?symbols=aapl,BRK.B,bad1!,AAPL", headers=AUTH_HEADER)
+        assert resp.status_code == 200
+        assert calls == ["AAPL,BRK.B"]
+        assert resp.json()["AAPL"]["price"] == 150.25
+        assert "BRK.B" not in resp.json()
+
+    def test_no_valid_symbols(self):
+        resp = client.get("/latest-trades?symbols=,", headers=AUTH_HEADER)
+        assert resp.status_code == 200
+        assert resp.json() == {}
+
+    def test_upstream_failure(self, monkeypatch):
+        monkeypatch.setattr(
+            services_module.http_session, "get",
+            lambda url, params, headers, timeout=None: DummyResponse({}, 500),
+        )
+        assert client.get("/latest-trades?symbols=AAPL", headers=AUTH_HEADER).status_code == 500
+
+
 class TestAPIKeyAuth:
     def test_invalid_api_key(self):
         resp = client.get("/latest-trade/AMZN", headers={"X-ACCESS-KEY": "totally-wrong-key"})

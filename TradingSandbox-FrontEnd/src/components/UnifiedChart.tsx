@@ -47,7 +47,6 @@ interface UnifiedChartProps {
     referenceLine?: number;
     isPositive?: boolean;
     emptyMessage?: string;
-    height?: number;
 }
 
 export default function UnifiedChart({
@@ -63,7 +62,6 @@ export default function UnifiedChart({
     referenceLine,
     isPositive = true,
     emptyMessage = 'No data available for this period. Try a different time range.',
-    height = 350,
 }: UnifiedChartProps) {
     const id = useId();
     const gradientId = `chartGradient-${id}`;
@@ -80,66 +78,68 @@ export default function UnifiedChart({
             )}
 
             {data.length > 0 && !loading && (
-                <ResponsiveContainer width="100%" height={height}>
-                    <AreaChart data={data} margin={{ top: 5, right: 40, bottom: 10, left: 5 }}>
-                        <defs>
-                            <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-                                <stop offset="5%" stopColor={strokeColor} stopOpacity={0.3} />
-                                <stop offset="95%" stopColor={strokeColor} stopOpacity={0} />
-                            </linearGradient>
-                        </defs>
-                        <XAxis
-                            dataKey="x"
-                            type={xAxisConfig.type}
-                            domain={xAxisConfig.domain}
-                            ticks={xAxisConfig.ticks}
-                            tickFormatter={xAxisConfig.tickFormatter}
-                            allowDataOverflow={xAxisConfig.allowDataOverflow}
-                            interval={xAxisConfig.interval}
-                            tick={{ fill: 'var(--text-secondary)', fontSize: 11 }}
-                            axisLine={false}
-                            tickLine={false}
-                            tickMargin={8}
-                        />
-                        <YAxis
-                            tick={{ fill: 'var(--text-secondary)', fontSize: 11 }}
-                            axisLine={false}
-                            tickLine={false}
-                            tickMargin={6}
-                            domain={yAxisConfig?.domain ?? ['auto', 'auto']}
-                            tickCount={yAxisConfig?.tickCount ?? 6}
-                            width={yAxisConfig?.width ?? 75}
-                            tickFormatter={yAxisConfig?.tickFormatter}
-                        />
-                        <Tooltip
-                            contentStyle={{
-                                backgroundColor: 'var(--bg-panel)',
-                                border: '1px solid var(--input-border)',
-                                borderRadius: '0.5rem',
-                                fontSize: '0.85rem',
-                            }}
-                            formatter={tooltipConfig?.formatter}
-                            labelFormatter={tooltipConfig?.labelFormatter}
-                        />
-                        {referenceLine !== undefined && (
-                            <ReferenceLine
-                                y={referenceLine}
-                                stroke="var(--control-text)"
-                                strokeWidth={1}
-                                strokeDasharray="4 4"
-                                strokeOpacity={0.5}
+                <div className="unified-chart-plot">
+                    <ResponsiveContainer width="100%" height="100%">
+                        <AreaChart data={data} margin={{ top: 5, right: 40, bottom: 10, left: 5 }}>
+                            <defs>
+                                <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+                                    <stop offset="5%" stopColor={strokeColor} stopOpacity={0.3} />
+                                    <stop offset="95%" stopColor={strokeColor} stopOpacity={0} />
+                                </linearGradient>
+                            </defs>
+                            <XAxis
+                                dataKey="x"
+                                type={xAxisConfig.type}
+                                domain={xAxisConfig.domain}
+                                ticks={xAxisConfig.ticks}
+                                tickFormatter={xAxisConfig.tickFormatter}
+                                allowDataOverflow={xAxisConfig.allowDataOverflow}
+                                interval={xAxisConfig.interval}
+                                tick={{ fill: 'var(--text-secondary)', fontSize: 11 }}
+                                axisLine={false}
+                                tickLine={false}
+                                tickMargin={8}
                             />
-                        )}
-                        <Area
-                            type="monotone"
-                            dataKey="y"
-                            stroke={strokeColor}
-                            strokeWidth={2}
-                            fill={`url(#${gradientId})`}
-                            isAnimationActive={false}
-                        />
-                    </AreaChart>
-                </ResponsiveContainer>
+                            <YAxis
+                                tick={{ fill: 'var(--text-secondary)', fontSize: 11 }}
+                                axisLine={false}
+                                tickLine={false}
+                                tickMargin={6}
+                                domain={yAxisConfig?.domain ?? ['auto', 'auto']}
+                                tickCount={yAxisConfig?.tickCount ?? 6}
+                                width={yAxisConfig?.width ?? 75}
+                                tickFormatter={yAxisConfig?.tickFormatter}
+                            />
+                            <Tooltip
+                                contentStyle={{
+                                    backgroundColor: 'var(--bg-panel)',
+                                    border: '1px solid var(--input-border)',
+                                    borderRadius: '0.5rem',
+                                    fontSize: '0.85rem',
+                                }}
+                                formatter={tooltipConfig?.formatter}
+                                labelFormatter={tooltipConfig?.labelFormatter}
+                            />
+                            {referenceLine !== undefined && (
+                                <ReferenceLine
+                                    y={referenceLine}
+                                    stroke="var(--control-text)"
+                                    strokeWidth={1}
+                                    strokeDasharray="4 4"
+                                    strokeOpacity={0.5}
+                                />
+                            )}
+                            <Area
+                                type="monotone"
+                                dataKey="y"
+                                stroke={strokeColor}
+                                strokeWidth={2}
+                                fill={`url(#${gradientId})`}
+                                isAnimationActive={false}
+                            />
+                        </AreaChart>
+                    </ResponsiveContainer>
+                </div>
             )}
 
             <div className="unified-chart-footer">

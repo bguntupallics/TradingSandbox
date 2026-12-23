@@ -15,7 +15,7 @@ import (
 
 // pointRetention is how long intraday values are kept. Only the 1D and 1W charts
 // use them; longer periods read the daily snapshots.
-const pointRetention = 30 * 24 * time.Hour
+const pointRetention = 10 * 24 * time.Hour
 
 // SnapshotService stores portfolio values as they happen and serves them back as
 // history. Past values always come from storage: recomputing them from current
@@ -112,7 +112,7 @@ func (s *SnapshotService) recordAll(ctx context.Context, daily bool) {
 		return
 	}
 
-	prices := map[string]decimal.Decimal{}
+	prices := s.currentPrices(ctx, rows)
 	recorded, skipped := 0, 0
 	for start := 0; start < len(rows); {
 		end := start + 1
@@ -133,6 +133,32 @@ func (s *SnapshotService) recordAll(ctx context.Context, daily bool) {
 		start = end
 	}
 	slog.Info("portfolio values recorded", "users", recorded, "skipped", skipped, "daily", daily)
+}
+
+// currentPrices looks up every held symbol at once. Any it can't get are left out
+// for valueStrict to look up one at a time.
+func (s *SnapshotService) currentPrices(ctx context.Context, positions []model.Position) map[string]decimal.Decimal {
+	prices := map[string]decimal.Decimal{}
+	seen := map[string]bool{}
+	var symbols []string
+	for _, p := range positions {
+		if p.Symbol != nil && !seen[*p.Symbol] {
+			seen[*p.Symbol] = true
+			symbols = append(symbols, *p.Symbol)
+		}
+	}
+	if len(symbols) == 0 {
+		return prices
+	}
+	trades, err := s.priceSvc.GetLatestTrades(ctx, symbols)
+	if err != nil {
+		slog.Warn("batch price lookup failed", "symbols", len(symbols), "err", err)
+		return prices
+	}
+	for symbol, trade := range trades {
+		prices[symbol] = decimal.NewFromFloat(trade.Price)
+	}
+	return prices
 }
 
 // valueStrict values a portfolio, failing if any price is unavailable. A gap in
@@ -240,8 +266,9 @@ func (s *SnapshotService) GetHistory(ctx context.Context, username string, days 
 }
 
 // GetIntradayHistory returns stored values for the 1D (days=1) and 1W (days=7)
-// charts, ending with a live value. 1D is sampled every 5 minutes from today's
-// open and 1W hourly on weekdays, so values stay flat until something changes.
+// charts, ending with a live value. 1D is every value recorded today, one a
+// minute, starting from the value carried into the open. 1W is sampled hourly on
+// weekdays.
 func (s *SnapshotService) GetIntradayHistory(ctx context.Context, username string, days int) ([]dto.PortfolioSnapshotDTO, error) {
 	user, err := s.userRepo.FindByUsername(ctx, username)
 	if err != nil || user == nil {
@@ -272,7 +299,7 @@ func (s *SnapshotService) GetIntradayHistory(ctx context.Context, username strin
 	if days > 1 {
 		slots = weekSlots(start, live.at)
 	} else {
-		slots = daySlots(today, live.at)
+		slots = daySlots(today, live.at, points)
 	}
 
 	result := make([]dto.PortfolioSnapshotDTO, 0, len(slots)+1)
@@ -340,12 +367,18 @@ func carryForward(stored []portfolioValue, slots []time.Time) []portfolioValue {
 	return result
 }
 
-// daySlots returns every 5 minutes of today's session, from the open to now.
-func daySlots(today, now time.Time) []time.Time {
-	var slots []time.Time
-	closing := marketTime(today, 16, 0)
-	for t := marketTime(today, 9, 30); !t.After(now) && !t.After(closing); t = t.Add(5 * time.Minute) {
-		slots = append(slots, t)
+// daySlots returns today's open followed by the time of each value recorded during
+// the session.
+func daySlots(today, now time.Time, points []model.PortfolioValuePoint) []time.Time {
+	open, end := marketTime(today, 9, 30), marketTime(today, 16, 5) // allows for the closing value
+	if now.Before(open) {
+		return nil
+	}
+	slots := []time.Time{open}
+	for _, p := range points {
+		if p.RecordedAt.After(open) && p.RecordedAt.Before(end) {
+			slots = append(slots, p.RecordedAt)
+		}
 	}
 	return slots
 }

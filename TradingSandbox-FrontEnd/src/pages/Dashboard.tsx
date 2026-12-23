@@ -93,21 +93,31 @@ export default function Dashboard() {
         });
     }, []);
 
-    // Switch to cached data instantly when period changes
+    // Switch to cached data instantly when period changes. 1D and 1W then refresh
+    // every minute, picking up each new minutely (1D) or hourly (1W) value. Between
+    // refreshes, live prices move the last point.
     useEffect(() => {
         if (loading) return;
-        const cached = historyCache.current[historyPeriod];
-        if (cached) {
-            setPortfolioHistory(cached);
-        } else {
+        let current = true;
+        const refresh = () => {
             fetchPortfolioHistory(HISTORY_DAYS[historyPeriod])
                 .then(data => {
                     historyCache.current[historyPeriod] = data;
-                    setPortfolioHistory(data);
+                    if (current) setPortfolioHistory(data);
                 })
                 .catch(() => {});
-        }
-    }, [historyPeriod]);
+        };
+
+        const cached = historyCache.current[historyPeriod];
+        if (cached) setPortfolioHistory(cached);
+        const updates = historyPeriod === '1D' || historyPeriod === '1W';
+        if (updates || !cached) refresh();
+        const timer = updates ? setInterval(refresh, 60_000) : undefined;
+        return () => {
+            current = false;
+            clearInterval(timer);
+        };
+    }, [historyPeriod, loading]);
 
     // Live price subscriptions for holdings + watchlist
     const liveSymbols = useMemo(() => {
@@ -187,7 +197,7 @@ export default function Dashboard() {
 
             // Append/update a live point from WebSocket prices
             if (livePortfolioValue !== null) {
-                const nowMinutes = toETMinutes(new Date().toISOString());
+                const nowMinutes = Math.min(toETMinutes(new Date().toISOString()), MARKET_CLOSE);
                 const lastPoint = data[data.length - 1];
                 if (lastPoint && lastPoint.x === nowMinutes) {
                     lastPoint.y = livePortfolioValue;

@@ -92,5 +92,5 @@ Individual: `make run-api`, `make run-frontend`, `make run-data`
 - **Portfolio value** = cash + cash reserved for queued buys + holdings
 - **Registration/Reset seed:** `seedFlatHistory` in `service/user.go` bulk-inserts 5 years of daily $100k snapshots via `generate_series`
 - **Gap filling:** `GetHistory` in `service/snapshot.go` carries forward last known value for missing days
-- **Intraday (1D/1W):** `RecordIntradayValues` stores each user's value in `portfolio_value_points` every 5 min while the market is open (kept 30 days); `GetIntradayHistory` reads them back, falling back to daily snapshots. Only the latest point is computed live — never reprice current holdings at past prices
+- **Intraday (1D/1W):** `RecordIntradayValues` stores each user's value in `portfolio_value_points` every minute while the market is open (kept 10 days); `GetIntradayHistory` reads them back, falling back to daily snapshots. Only the latest point is computed live — never reprice current holdings at past prices
 - **API endpoint:** `GET /api/trade/portfolio/history?days=N` (1=intraday, 7=weekly, 30/90/180/365/1825=daily snapshots)

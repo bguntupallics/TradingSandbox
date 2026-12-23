@@ -51,10 +51,17 @@ func TestWeekSlots(t *testing.T) {
 	}
 }
 
-func TestDaySlotsBeforeOpen(t *testing.T) {
+func TestDaySlots(t *testing.T) {
 	today := time.Date(2026, time.March, 9, 0, 0, 0, 0, time.UTC)
-	if slots := daySlots(today, et(9, 8, 0)); slots != nil {
-		t.Errorf("got %v, want none", slots)
+	points := []model.PortfolioValuePoint{
+		{RecordedAt: et(6, 15, 0)}, {RecordedAt: et(9, 9, 31)}, {RecordedAt: et(9, 16, 1)}, {RecordedAt: et(9, 16, 30)},
+	}
+	if slots := daySlots(today, et(9, 8, 0), points); slots != nil {
+		t.Errorf("before the open: got %v, want none", slots)
+	}
+	// The open, 9:31 and the close; not last week's point or the 4:30 PM snapshot
+	if slots := daySlots(today, et(9, 17, 0), points); len(slots) != 3 || !slots[0].Equal(et(9, 9, 30)) {
+		t.Errorf("got %v", slots)
 	}
 }
 

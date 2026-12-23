@@ -36,10 +36,10 @@ func (s *Scheduler) Start(ctx context.Context, snapshotSvc *service.SnapshotServ
 		cron.WithChain(cron.SkipIfStillRunning(cron.DiscardLogger)),
 	)
 
-	// Intraday portfolio values: every 5 minutes while the market is open, plus
+	// Intraday portfolio values: every minute while the market is open, plus
 	// one reading just after it closes to capture the closing value.
 	wasOpen := false
-	_, err := s.cronJobs.AddFunc("0 */5 9-16 * * 1-5", func() {
+	_, err := s.cronJobs.AddFunc("0 * 9-16 * * 1-5", func() {
 		status, err := s.orderExec.priceSvc.FetchMarketStatus(childCtx)
 		if err != nil {
 			slog.Warn("skipping intraday portfolio values: market status unavailable", "err", err)

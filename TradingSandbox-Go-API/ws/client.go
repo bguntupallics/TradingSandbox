@@ -15,8 +15,8 @@ const (
 	pongWait                  = 60 * time.Second
 	pingPeriod                = (pongWait * 9) / 10
 	sendBufferSize            = 64
-	maxMessageSize            = 512 // client messages are small JSON
-	maxSubscriptionsPerClient = 10
+	maxMessageSize            = 1024 // client messages are small JSON
+	maxSubscriptionsPerClient = 50
 )
 
 // Client wraps a single WebSocket connection.

@@ -8,7 +8,10 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
+	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -44,9 +47,9 @@ type PriceService struct {
 	statusFetched time.Time
 
 	// In-memory caches
-	tradeCache      *ttlCache[*dto.TradeResponseDTO]
-	companyCache    *ttlCache[*dto.CompanyInfoDTO]
-	searchCache     *ttlCache[*dto.StockSearchResultDTO]
+	tradeCache   *ttlCache[*dto.TradeResponseDTO]
+	companyCache *ttlCache[*dto.CompanyInfoDTO]
+	searchCache  *ttlCache[*dto.StockSearchResultDTO]
 }
 
 func NewPriceService(baseURL, accessKey string, priceRepo *repo.DailyPriceRepo) *PriceService {
@@ -138,6 +141,26 @@ func (s *PriceService) GetLatestTrade(ctx context.Context, symbol string) (*dto.
 	}
 	s.tradeCache.Set(symbol, &result)
 	return &result, nil
+}
+
+// GetLatestTrades fetches current trades for many symbols with one request per 200.
+// It always fetches, so callers polling on an interval never see a cached price.
+// Symbols without a price are missing from the result.
+func (s *PriceService) GetLatestTrades(ctx context.Context, symbols []string) (map[string]*dto.TradeResponseDTO, error) {
+	trades := make(map[string]*dto.TradeResponseDTO, len(symbols))
+	for chunk := range slices.Chunk(symbols, 200) {
+		body, err := s.doGet(ctx, "/latest-trades?symbols="+url.QueryEscape(strings.Join(chunk, ",")))
+		if err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(body, &trades); err != nil {
+			return nil, err
+		}
+	}
+	for symbol, trade := range trades {
+		s.tradeCache.Set(symbol, trade)
+	}
+	return trades, nil
 }
 
 func (s *PriceService) FetchMarketStatus(ctx context.Context) (*dto.MarketStatusDTO, error) {

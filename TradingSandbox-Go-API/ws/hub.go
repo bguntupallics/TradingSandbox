@@ -12,7 +12,7 @@ import (
 
 const (
 	pollInterval    = 5 * time.Second
-	maxSymbols      = 15
+	maxSymbols      = 200 // one upstream request
 	maxConnsPerUser = 3
 )
 
@@ -124,7 +124,7 @@ func (h *Hub) pollAndBroadcast(ctx context.Context) {
 	}
 	h.mu.Unlock()
 
-	// Cap at maxSymbols to stay under rate limits
+	// Cap at maxSymbols to keep it to one request
 	symbols := make([]string, 0, len(symbolSet))
 	for sym := range symbolSet {
 		symbols = append(symbols, sym)
@@ -133,14 +133,15 @@ func (h *Hub) pollAndBroadcast(ctx context.Context) {
 		}
 	}
 
-	// Poll each symbol
-	for _, sym := range symbols {
-		trade, err := h.priceSvc.GetLatestTrade(ctx, sym)
-		if err != nil {
-			slog.Warn("ws price poll failed", "symbol", sym, "err", err)
-			continue
-		}
+	ctx, cancel := context.WithTimeout(ctx, pollInterval)
+	defer cancel()
+	trades, err := h.priceSvc.GetLatestTrades(ctx, symbols)
+	if err != nil {
+		slog.Warn("ws price poll failed", "symbols", len(symbols), "err", err)
+		return
+	}
 
+	for sym, trade := range trades {
 		// Check if price changed
 		h.mu.Lock()
 		lastPrice, exists := h.lastPrices[sym]
