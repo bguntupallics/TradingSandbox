@@ -6,7 +6,7 @@ import Login from './Login';
 
 vi.mock('../services/auth', () => ({
     login: vi.fn(),
-    resendVerification: vi.fn(),
+    GOOGLE_LOGIN_URL: 'http://localhost/oauth/google',
 }));
 
 const mockRefreshAuth = vi.fn();
@@ -16,10 +16,9 @@ vi.mock('../contexts/AuthContext', () => ({
     useAuth: () => mockUseAuth(),
 }));
 
-import { login, resendVerification } from '../services/auth';
+import { login } from '../services/auth';
 
 const mockLogin = vi.mocked(login);
-const mockResendVerification = vi.mocked(resendVerification);
 
 describe('Login page', () => {
     beforeEach(() => {
@@ -97,46 +96,6 @@ describe('Login page', () => {
         await waitFor(() => {
             expect(screen.getByText(/invalid email or password/i)).toBeInTheDocument();
         });
-    });
-
-    it('shows verification error and resend button when email not verified', async () => {
-        mockLogin.mockRejectedValue(new Error('Email not verified'));
-        renderLogin();
-
-        await userEvent.type(screen.getByLabelText(/email/i), 'user@example.com');
-        await userEvent.type(screen.getByLabelText(/password/i), 'Password1');
-        await userEvent.click(screen.getByRole('button', { name: /log in/i }));
-
-        await waitFor(() => {
-            expect(screen.getByText(/email is not verified/i)).toBeInTheDocument();
-            expect(screen.getByText(/resend verification email/i)).toBeInTheDocument();
-        });
-    });
-
-    it('calls resendVerification when resend button is clicked', async () => {
-        mockLogin.mockRejectedValue(new Error('Email not verified'));
-        mockResendVerification.mockResolvedValue(undefined);
-        renderLogin();
-
-        await userEvent.type(screen.getByLabelText(/email/i), 'user@example.com');
-        await userEvent.type(screen.getByLabelText(/password/i), 'Password1');
-        await userEvent.click(screen.getByRole('button', { name: /log in/i }));
-
-        await waitFor(() => {
-            expect(screen.getByText(/resend verification email/i)).toBeInTheDocument();
-        });
-
-        await userEvent.click(screen.getByText(/resend verification email/i));
-
-        await waitFor(() => {
-            expect(mockResendVerification).toHaveBeenCalledWith('user@example.com');
-            expect(screen.getByText(/verification email sent/i)).toBeInTheDocument();
-        });
-    });
-
-    it('shows verified banner when URL has verified=true', () => {
-        renderLogin(['/login?verified=true']);
-        expect(screen.getByText(/email verified successfully/i)).toBeInTheDocument();
     });
 
     it('does not display error initially', () => {

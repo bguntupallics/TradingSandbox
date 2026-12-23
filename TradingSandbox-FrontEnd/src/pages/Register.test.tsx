@@ -4,15 +4,32 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import Register from './Register';
 
+const mockNavigate = vi.fn();
+
+vi.mock('react-router-dom', async () => {
+    const actual = await vi.importActual('react-router-dom');
+    return {
+        ...actual,
+        useNavigate: () => mockNavigate,
+    };
+});
+
 vi.mock('../services/auth', () => ({
     register: vi.fn(),
-    resendVerification: vi.fn(),
+    login: vi.fn(),
+    GOOGLE_REGISTER_URL: 'http://localhost/oauth/google/register',
 }));
 
-import { register, resendVerification } from '../services/auth';
+vi.mock('../contexts/AuthContext', () => ({
+    useAuth: () => ({
+        refreshAuth: vi.fn().mockResolvedValue(undefined),
+    }),
+}));
+
+import { register, login } from '../services/auth';
 
 const mockRegister = vi.mocked(register);
-const mockResendVerification = vi.mocked(resendVerification);
+const mockLogin = vi.mocked(login);
 
 describe('Register page', () => {
     beforeEach(() => {
@@ -32,18 +49,9 @@ describe('Register page', () => {
         expect(screen.getByRole('heading', { name: /register/i })).toBeInTheDocument();
     });
 
-    it('renders email, first name, last name, password, and confirm password inputs', () => {
+    it('renders email input on first step', () => {
         renderRegister();
         expect(screen.getByLabelText(/email/i)).toBeInTheDocument();
-        expect(screen.getByLabelText(/first name/i)).toBeInTheDocument();
-        expect(screen.getByLabelText(/last name/i)).toBeInTheDocument();
-        expect(screen.getByLabelText(/^password$/i)).toBeInTheDocument();
-        expect(screen.getByLabelText(/confirm password/i)).toBeInTheDocument();
-    });
-
-    it('renders register button', () => {
-        renderRegister();
-        expect(screen.getByRole('button', { name: /register/i })).toBeInTheDocument();
     });
 
     it('renders link to login page', () => {
@@ -51,8 +59,23 @@ describe('Register page', () => {
         expect(screen.getByText(/log in here/i)).toBeInTheDocument();
     });
 
+    it('advances to details step after entering email', async () => {
+        renderRegister();
+
+        await userEvent.type(screen.getByLabelText(/email/i), 'user@example.com');
+        await userEvent.click(screen.getByRole('button', { name: /continue/i }));
+
+        expect(screen.getByLabelText(/first name/i)).toBeInTheDocument();
+        expect(screen.getByLabelText(/last name/i)).toBeInTheDocument();
+        expect(screen.getByLabelText(/^password$/i)).toBeInTheDocument();
+        expect(screen.getByLabelText(/confirm password/i)).toBeInTheDocument();
+    });
+
     it('shows password strength indicator', async () => {
         renderRegister();
+        await userEvent.type(screen.getByLabelText(/email/i), 'user@example.com');
+        await userEvent.click(screen.getByRole('button', { name: /continue/i }));
+
         const passwordInput = screen.getByLabelText(/^password$/i);
 
         await userEvent.type(passwordInput, 'short');
@@ -73,6 +96,8 @@ describe('Register page', () => {
 
     it('shows password mismatch indicator', async () => {
         renderRegister();
+        await userEvent.type(screen.getByLabelText(/email/i), 'user@example.com');
+        await userEvent.click(screen.getByRole('button', { name: /continue/i }));
 
         await userEvent.type(screen.getByLabelText(/^password$/i), 'Password1');
         await userEvent.type(screen.getByLabelText(/confirm password/i), 'Different1');
@@ -82,8 +107,9 @@ describe('Register page', () => {
 
     it('shows error when passwords do not match on submit', async () => {
         renderRegister();
-
         await userEvent.type(screen.getByLabelText(/email/i), 'user@example.com');
+        await userEvent.click(screen.getByRole('button', { name: /continue/i }));
+
         await userEvent.type(screen.getByLabelText(/first name/i), 'John');
         await userEvent.type(screen.getByLabelText(/last name/i), 'Doe');
         await userEvent.type(screen.getByLabelText(/^password$/i), 'Password1');
@@ -98,8 +124,9 @@ describe('Register page', () => {
 
     it('shows error when password lacks uppercase on submit', async () => {
         renderRegister();
-
         await userEvent.type(screen.getByLabelText(/email/i), 'user@example.com');
+        await userEvent.click(screen.getByRole('button', { name: /continue/i }));
+
         await userEvent.type(screen.getByLabelText(/first name/i), 'John');
         await userEvent.type(screen.getByLabelText(/last name/i), 'Doe');
         await userEvent.type(screen.getByLabelText(/^password$/i), 'password1');
@@ -114,8 +141,9 @@ describe('Register page', () => {
 
     it('shows error when password lacks number on submit', async () => {
         renderRegister();
-
         await userEvent.type(screen.getByLabelText(/email/i), 'user@example.com');
+        await userEvent.click(screen.getByRole('button', { name: /continue/i }));
+
         await userEvent.type(screen.getByLabelText(/first name/i), 'John');
         await userEvent.type(screen.getByLabelText(/last name/i), 'Doe');
         await userEvent.type(screen.getByLabelText(/^password$/i), 'Passwordd');
@@ -128,11 +156,14 @@ describe('Register page', () => {
         expect(mockRegister).not.toHaveBeenCalled();
     });
 
-    it('calls register on successful submission and shows email verification screen', async () => {
+    it('calls register and auto-logs in on successful submission', async () => {
         mockRegister.mockResolvedValue(undefined);
+        mockLogin.mockResolvedValue(undefined);
         renderRegister();
 
         await userEvent.type(screen.getByLabelText(/email/i), 'user@example.com');
+        await userEvent.click(screen.getByRole('button', { name: /continue/i }));
+
         await userEvent.type(screen.getByLabelText(/first name/i), 'John');
         await userEvent.type(screen.getByLabelText(/last name/i), 'Doe');
         await userEvent.type(screen.getByLabelText(/^password$/i), 'Password1');
@@ -144,50 +175,7 @@ describe('Register page', () => {
         });
 
         await waitFor(() => {
-            expect(screen.getByText(/check your email/i)).toBeInTheDocument();
-            expect(screen.getByText(/user@example.com/i)).toBeInTheDocument();
-        });
-    });
-
-    it('does not auto-login after registration', async () => {
-        mockRegister.mockResolvedValue(undefined);
-        renderRegister();
-
-        await userEvent.type(screen.getByLabelText(/email/i), 'user@example.com');
-        await userEvent.type(screen.getByLabelText(/first name/i), 'John');
-        await userEvent.type(screen.getByLabelText(/last name/i), 'Doe');
-        await userEvent.type(screen.getByLabelText(/^password$/i), 'Password1');
-        await userEvent.type(screen.getByLabelText(/confirm password/i), 'Password1');
-        await userEvent.click(screen.getByRole('button', { name: /register/i }));
-
-        await waitFor(() => {
-            expect(screen.getByText(/check your email/i)).toBeInTheDocument();
-        });
-
-        expect(screen.getByText(/go to login/i)).toBeInTheDocument();
-    });
-
-    it('shows resend button on verification screen and handles resend', async () => {
-        mockRegister.mockResolvedValue(undefined);
-        mockResendVerification.mockResolvedValue(undefined);
-        renderRegister();
-
-        await userEvent.type(screen.getByLabelText(/email/i), 'user@example.com');
-        await userEvent.type(screen.getByLabelText(/first name/i), 'John');
-        await userEvent.type(screen.getByLabelText(/last name/i), 'Doe');
-        await userEvent.type(screen.getByLabelText(/^password$/i), 'Password1');
-        await userEvent.type(screen.getByLabelText(/confirm password/i), 'Password1');
-        await userEvent.click(screen.getByRole('button', { name: /register/i }));
-
-        await waitFor(() => {
-            expect(screen.getByText(/resend verification email/i)).toBeInTheDocument();
-        });
-
-        await userEvent.click(screen.getByText(/resend verification email/i));
-
-        await waitFor(() => {
-            expect(mockResendVerification).toHaveBeenCalledWith('user@example.com');
-            expect(screen.getByText(/verification email resent/i)).toBeInTheDocument();
+            expect(mockLogin).toHaveBeenCalledWith('user@example.com', 'Password1');
         });
     });
 
@@ -196,6 +184,8 @@ describe('Register page', () => {
         renderRegister();
 
         await userEvent.type(screen.getByLabelText(/email/i), 'existing@example.com');
+        await userEvent.click(screen.getByRole('button', { name: /continue/i }));
+
         await userEvent.type(screen.getByLabelText(/first name/i), 'John');
         await userEvent.type(screen.getByLabelText(/last name/i), 'Doe');
         await userEvent.type(screen.getByLabelText(/^password$/i), 'Password1');
@@ -203,7 +193,7 @@ describe('Register page', () => {
         await userEvent.click(screen.getByRole('button', { name: /register/i }));
 
         await waitFor(() => {
-            expect(screen.getByText(/email already in use/i)).toBeInTheDocument();
+            expect(screen.getByText(/already exists/i)).toBeInTheDocument();
         });
     });
 
@@ -217,6 +207,8 @@ describe('Register page', () => {
         renderRegister();
 
         await userEvent.type(screen.getByLabelText(/email/i), 'user@example.com');
+        await userEvent.click(screen.getByRole('button', { name: /continue/i }));
+
         await userEvent.type(screen.getByLabelText(/first name/i), 'John');
         await userEvent.type(screen.getByLabelText(/last name/i), 'Doe');
         await userEvent.type(screen.getByLabelText(/^password$/i), 'Password1');

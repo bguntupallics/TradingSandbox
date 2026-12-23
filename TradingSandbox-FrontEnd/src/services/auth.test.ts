@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { login, register, fetchCurrentUser, logout, resendVerification } from './auth';
+import { login, register, fetchCurrentUser, logout } from './auth';
 
 describe('auth service', () => {
     beforeEach(() => {
@@ -188,46 +188,4 @@ describe('auth service', () => {
         });
     });
 
-    // ── resendVerification ───────────────────────────────────────────
-
-    describe('resendVerification', () => {
-        it('sends email in body with credentials include', async () => {
-            global.fetch = vi.fn().mockResolvedValue({ ok: true });
-
-            await resendVerification('user@example.com');
-
-            expect(fetch).toHaveBeenCalledWith(
-                expect.stringContaining('/api/auth/resend-verification'),
-                expect.objectContaining({
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    credentials: 'include',
-                    body: JSON.stringify({ email: 'user@example.com' }),
-                })
-            );
-        });
-
-        it('resolves on success', async () => {
-            global.fetch = vi.fn().mockResolvedValue({ ok: true });
-            await expect(resendVerification('u@e.com')).resolves.toBeUndefined();
-        });
-
-        it('throws server error message on failure', async () => {
-            global.fetch = vi.fn().mockResolvedValue({
-                ok: false,
-                json: () => Promise.resolve({ error: 'No account found' }),
-            });
-
-            await expect(resendVerification('u@e.com')).rejects.toThrow('No account found');
-        });
-
-        it('throws generic message when no error field', async () => {
-            global.fetch = vi.fn().mockResolvedValue({
-                ok: false,
-                json: () => Promise.reject(new Error('bad json')),
-            });
-
-            await expect(resendVerification('u@e.com')).rejects.toThrow('Failed to resend verification email');
-        });
-    });
 });
