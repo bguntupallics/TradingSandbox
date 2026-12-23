@@ -31,7 +31,7 @@ export default function CompleteProfilePage() {
             setError('Username must be 30 characters or fewer');
             return;
         }
-        if (!/^[a-zA-Z0-9_.\-]+$/.test(trimmed)) {
+        if (!/^[a-zA-Z0-9_.-]+$/.test(trimmed)) {
             setError('Username can only contain letters, numbers, underscores, hyphens, and dots');
             return;
         }

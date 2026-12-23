@@ -9,11 +9,15 @@ import {
     ResponsiveContainer,
 } from 'recharts';
 
+// Recharts passes axis values through untyped; callers know whether theirs are numbers or strings.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type AxisValue = any;
+
 interface XAxisConfig {
     type: 'number' | 'category';
     domain?: [number, number];
     ticks?: (number | string)[];
-    tickFormatter?: (value: any) => string;
+    tickFormatter?: (value: AxisValue) => string;
     interval?: number | 'preserveStartEnd' | 'preserveStart' | 'preserveEnd';
     allowDataOverflow?: boolean;
 }
@@ -27,7 +31,7 @@ interface YAxisConfig {
 
 interface TooltipConfig {
     formatter?: (value: number) => [string, string];
-    labelFormatter?: (label: any) => string;
+    labelFormatter?: (label: AxisValue) => string;
 }
 
 interface UnifiedChartProps {

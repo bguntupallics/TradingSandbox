@@ -396,7 +396,7 @@ setup() {
     if command -v go &>/dev/null; then
         log_success "Go: $(go version)"
     else
-        log_error "Go not found (need Go 1.23+)"
+        log_error "Go not found (need Go 1.26+)"
         missing=1
     fi
 

@@ -34,7 +34,7 @@ describe('RequireAuth', () => {
 
     it('renders children when user is authenticated', () => {
         mockUseAuth.mockReturnValue({
-            user: { id: 1, username: 'test', email: 'test@example.com' },
+            user: { id: 1, username: 'test', email: 'test@example.com', profileComplete: true },
             loading: false,
         });
 

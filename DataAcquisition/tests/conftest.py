@@ -12,9 +12,9 @@ sys.path.insert(0, str(project_root))
 TEST_ACCESS_KEY = "test-key-for-unit-tests"
 TEST_ACCESS_KEY_HASH = hashlib.sha256(TEST_ACCESS_KEY.encode()).hexdigest()
 
-os.environ.setdefault("ALPACA_API_KEY", "PK_TEST_FAKE_KEY")
-os.environ.setdefault("ALPACA_API_SECRET", "FAKE_SECRET")
-os.environ.setdefault("ACCESS_KEY_HASH", TEST_ACCESS_KEY_HASH)
+os.environ["ALPACA_API_KEY"] = "PK_TEST_FAKE_KEY"
+os.environ["ALPACA_API_SECRET"] = "FAKE_SECRET"
+os.environ["ACCESS_KEY_HASH"] = TEST_ACCESS_KEY_HASH
 
 import pytest  # noqa: E402 — must come after env setup above
 

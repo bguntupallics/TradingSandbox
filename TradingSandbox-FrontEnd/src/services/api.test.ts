@@ -1,23 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { fetchApi, fetchPricesByPeriod } from './api';
 
-// Mock the auth module
-vi.mock('./auth', () => ({
-    logout: vi.fn(),
-}));
-
-import { logout } from './auth';
-
-const mockLogout = vi.mocked(logout);
-
 describe('api service', () => {
     beforeEach(() => {
         vi.restoreAllMocks();
-        mockLogout.mockResolvedValue(undefined);
-        Object.defineProperty(window, 'location', {
-            value: { href: '' },
-            writable: true,
-        });
     });
 
     afterEach(() => {
@@ -31,6 +17,7 @@ describe('api service', () => {
             global.fetch = vi.fn().mockResolvedValue({
                 ok: true,
                 status: 200,
+                headers: new Headers(),
                 json: () => Promise.resolve({ data: 'test' }),
             });
 
@@ -40,14 +27,15 @@ describe('api service', () => {
             expect(callArgs[1].credentials).toBe('include');
         });
 
-        it('sets Content-Type to application/json', async () => {
+        it('sets Content-Type to application/json when there is a body', async () => {
             global.fetch = vi.fn().mockResolvedValue({
                 ok: true,
                 status: 200,
+                headers: new Headers(),
                 json: () => Promise.resolve({}),
             });
 
-            await fetchApi('/api/test');
+            await fetchApi('/api/test', { method: 'POST', body: '{}' });
 
             const callArgs = (fetch as ReturnType<typeof vi.fn>).mock.calls[0];
             const headers = callArgs[1].headers;
@@ -58,6 +46,7 @@ describe('api service', () => {
             global.fetch = vi.fn().mockResolvedValue({
                 ok: true,
                 status: 200,
+                headers: new Headers(),
                 json: () => Promise.resolve({}),
             });
 
@@ -72,6 +61,7 @@ describe('api service', () => {
             global.fetch = vi.fn().mockResolvedValue({
                 ok: true,
                 status: 200,
+                headers: new Headers(),
                 json: () => Promise.resolve({ result: 42 }),
             });
 
@@ -79,16 +69,18 @@ describe('api service', () => {
             expect(data.result).toBe(42);
         });
 
-        it('calls logout and redirects on 401', async () => {
+        it('dispatches auth:unauthorized on 401', async () => {
             global.fetch = vi.fn().mockResolvedValue({
                 ok: false,
                 status: 401,
                 text: () => Promise.resolve('Unauthorized'),
             });
 
+            const onUnauthorized = vi.fn();
+            window.addEventListener('auth:unauthorized', onUnauthorized);
             await expect(fetchApi('/api/test')).rejects.toThrow('Unauthorized');
-            expect(mockLogout).toHaveBeenCalled();
-            expect(window.location.href).toBe('/login');
+            window.removeEventListener('auth:unauthorized', onUnauthorized);
+            expect(onUnauthorized).toHaveBeenCalledOnce();
         });
 
         it('throws on non-ok response with error text', async () => {
@@ -99,7 +91,18 @@ describe('api service', () => {
                 text: () => Promise.resolve('Server error details'),
             });
 
-            await expect(fetchApi('/api/test')).rejects.toThrow('Server error details');
+            await expect(fetchApi('/api/test')).rejects.toThrow(/^Server error details$/);
+        });
+
+        it('throws the error field of a JSON error body', async () => {
+            global.fetch = vi.fn().mockResolvedValue({
+                ok: false,
+                status: 400,
+                statusText: 'Bad Request',
+                text: () => Promise.resolve('{"status":400,"error":"insufficient funds"}'),
+            });
+
+            await expect(fetchApi('/api/test')).rejects.toThrow(/^insufficient funds$/);
         });
 
         it('throws statusText when response text is empty', async () => {
@@ -117,6 +120,7 @@ describe('api service', () => {
             global.fetch = vi.fn().mockResolvedValue({
                 ok: true,
                 status: 200,
+                headers: new Headers(),
                 json: () => Promise.resolve({}),
             });
 
@@ -138,6 +142,7 @@ describe('api service', () => {
             global.fetch = vi.fn().mockResolvedValue({
                 ok: true,
                 status: 200,
+                headers: new Headers(),
                 json: () => Promise.resolve(priceData),
             });
 
@@ -156,6 +161,7 @@ describe('api service', () => {
             global.fetch = vi.fn().mockResolvedValue({
                 ok: true,
                 status: 200,
+                headers: new Headers(),
                 json: () => Promise.resolve(data),
             });
 
@@ -168,6 +174,7 @@ describe('api service', () => {
             global.fetch = vi.fn().mockResolvedValue({
                 ok: true,
                 status: 200,
+                headers: new Headers(),
                 json: () => Promise.resolve([]),
             });
 

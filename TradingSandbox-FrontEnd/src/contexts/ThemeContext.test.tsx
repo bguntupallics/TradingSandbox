@@ -122,7 +122,9 @@ describe('ThemeContext', () => {
         expect(localStorage.getItem('theme')).toBe('dark');
     });
 
-    it('applies dark class to document.documentElement for dark theme', async () => {
+    // global.css defines the dark palette on :root and the light palette under
+    // `.dark`, so the class is present only for the light theme.
+    it('toggles the light-palette class on document.documentElement', async () => {
         window.matchMedia = vi.fn().mockImplementation((query) => ({
             matches: false,
             media: query,
@@ -137,8 +139,10 @@ describe('ThemeContext', () => {
             </ThemeProvider>
         );
 
-        await userEvent.click(screen.getByText('Dark'));
-
+        await userEvent.click(screen.getByText('Light'));
         expect(document.documentElement.classList.contains('dark')).toBe(true);
+
+        await userEvent.click(screen.getByText('Dark'));
+        expect(document.documentElement.classList.contains('dark')).toBe(false);
     });
 });

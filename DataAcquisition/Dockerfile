@@ -1,5 +1,5 @@
 # 1. Base image
-FROM python:3.11-slim
+FROM python:3.12-slim
 
 # 2. Make stdout/stderr unbuffered (for real-time logs)
 ENV PYTHONUNBUFFERED=1

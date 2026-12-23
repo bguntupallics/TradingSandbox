@@ -17,9 +17,9 @@ A Robinhood-style paper trading platform where you trade with fake money at real
 
 ## Prerequisites
 
-- Go 1.23+
-- Node.js 20+
-- Python 3.8+
+- Go 1.26+
+- Node.js 24+
+- Python 3.12+
 - Docker Desktop (for PostgreSQL)
 - [Alpaca Markets](https://alpaca.markets/) account (free paper trading API keys)
 

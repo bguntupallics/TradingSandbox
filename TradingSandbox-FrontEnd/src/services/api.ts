@@ -24,13 +24,14 @@ export async function fetchApi<T = never>(
 
     if (!res.ok) {
         const text = await res.text();
+        let message = text || res.statusText;
         try {
             const json = JSON.parse(text);
-            throw new Error(json.error || json.message || text);
-        } catch (e) {
-            if (e instanceof Error && e.message !== text) throw e;
-            throw new Error(text || res.statusText);
+            message = json.error || json.message || message;
+        } catch {
+            // Body isn't JSON (e.g. a proxy error page) — use it as-is
         }
+        throw new Error(message);
     }
 
     if (res.status === 204 || res.headers.get('content-length') === '0') {
@@ -152,6 +153,7 @@ export interface HoldingData {
 
 export interface PortfolioData {
     cashBalance: number;
+    reservedCash: number; // set aside for queued buys
     holdingsValue: number;
     totalPortfolioValue: number;
     totalGainLoss: number;

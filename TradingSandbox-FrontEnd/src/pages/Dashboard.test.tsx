@@ -3,9 +3,21 @@ import { render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import Dashboard from './Dashboard';
 
-vi.mock('../services/api', () => ({
+vi.mock('../services/api', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../services/api')>()),
     fetchPortfolio: vi.fn(),
     fetchTradeHistory: vi.fn(),
+    fetchPendingOrders: vi.fn().mockResolvedValue([]),
+    fetchWatchlist: vi.fn().mockResolvedValue([]),
+    fetchPortfolioHistory: vi.fn().mockResolvedValue([]),
+}));
+
+vi.mock('../hooks/useLivePrice', () => ({
+    useLivePrices: (_symbols: string[], initial: Record<string, number>) => initial,
+}));
+
+vi.mock('../components/UnifiedChart', () => ({
+    default: () => <div data-testid="portfolio-chart" />,
 }));
 
 import { fetchPortfolio, fetchTradeHistory } from '../services/api';
@@ -25,9 +37,10 @@ describe('Dashboard page', () => {
         vi.clearAllMocks();
     });
 
-    it('renders Dashboard heading', async () => {
+    it('renders the portfolio chart', async () => {
         mockFetchPortfolio.mockResolvedValue({
             cashBalance: 100000,
+            reservedCash: 0,
             holdingsValue: 0,
             totalPortfolioValue: 100000,
             totalGainLoss: 0,
@@ -36,7 +49,7 @@ describe('Dashboard page', () => {
         mockFetchTradeHistory.mockResolvedValue([]);
 
         renderDashboard();
-        expect(screen.getByRole('heading', { name: /dashboard/i })).toBeInTheDocument();
+        expect(await screen.findByTestId('portfolio-chart')).toBeInTheDocument();
     });
 
     it('shows loading state initially', () => {
@@ -49,10 +62,11 @@ describe('Dashboard page', () => {
 
     it('displays portfolio value on successful fetch', async () => {
         mockFetchPortfolio.mockResolvedValue({
-            cashBalance: 50000,
-            holdingsValue: 50000,
+            cashBalance: 98200,
+            reservedCash: 0,
+            holdingsValue: 1800,
             totalPortfolioValue: 100000,
-            totalGainLoss: 5000,
+            totalGainLoss: 50,
             holdings: [
                 {
                     symbol: 'AAPL',
@@ -77,6 +91,7 @@ describe('Dashboard page', () => {
     it('displays buying power', async () => {
         mockFetchPortfolio.mockResolvedValue({
             cashBalance: 75000,
+            reservedCash: 0,
             holdingsValue: 25000,
             totalPortfolioValue: 100000,
             totalGainLoss: 0,
@@ -87,8 +102,7 @@ describe('Dashboard page', () => {
         renderDashboard();
 
         await waitFor(() => {
-            expect(screen.getByText(/buying power/i)).toBeInTheDocument();
-            expect(screen.getByText(/\$75,000\.00/)).toBeInTheDocument();
+            expect(screen.getByText(/buying power/i).parentElement).toHaveTextContent('$75,000.00');
         });
     });
 
@@ -106,6 +120,7 @@ describe('Dashboard page', () => {
     it('shows empty state when no holdings', async () => {
         mockFetchPortfolio.mockResolvedValue({
             cashBalance: 100000,
+            reservedCash: 0,
             holdingsValue: 0,
             totalPortfolioValue: 100000,
             totalGainLoss: 0,
@@ -123,6 +138,7 @@ describe('Dashboard page', () => {
     it('displays holdings list', async () => {
         mockFetchPortfolio.mockResolvedValue({
             cashBalance: 50000,
+            reservedCash: 0,
             holdingsValue: 50000,
             totalPortfolioValue: 100000,
             totalGainLoss: 2000,

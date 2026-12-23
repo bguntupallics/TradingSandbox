@@ -2,7 +2,7 @@
 
 ## Prerequisites Installation
 
-### 1. Install Go (1.23+)
+### 1. Install Go (1.26+)
 
 ```bash
 # macOS (Homebrew)
@@ -22,8 +22,8 @@ go version
 # Using nvm (recommended)
 curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.39.0/install.sh | bash
 source ~/.zshrc
-nvm install 20
-nvm use 20
+nvm install 24
+nvm use 24
 
 # Or using apt
 sudo apt-get install -y nodejs npm

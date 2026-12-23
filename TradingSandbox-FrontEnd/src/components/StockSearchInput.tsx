@@ -58,7 +58,6 @@ export default function StockSearchInput({
                 clearTimeout(debounceRef.current);
             }
         };
-        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [value]);
 
     // Close suggestions when clicking outside

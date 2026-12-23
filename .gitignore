@@ -31,6 +31,8 @@ __pycache__/
 *.tfstate
 *.tfstate.backup
 .terraform.lock.hcl
+tfplan
+*.tfplan
 
 # OS
 .DS_Store

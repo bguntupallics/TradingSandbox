@@ -194,7 +194,7 @@ export default function StockDetailPage() {
         formatter: (value: number) => [`$${value.toFixed(2)}`, 'Price'] as [string, string],
         labelFormatter: isIntraday
             ? (label: number) => `${formatMarketTime(label)} ET`
-            : (label: any) => `${label}`,
+            : (label: string | number) => `${label}`,
     }), [isIntraday]);
 
     const firstPrice = priceData.length ? priceData[0].closingPrice : undefined;

@@ -16,7 +16,7 @@ export default function SearchPage() {
             .catch(() => {});
     }, []);
 
-    const handleSearch = async (sym: string, _name?: string) => {
+    const handleSearch = (sym: string) => {
         setError(null);
         navigate(`/stock/${sym}`);
     };
