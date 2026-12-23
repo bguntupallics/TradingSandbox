@@ -111,7 +111,7 @@ func (s *UserService) RegisterNewUser(ctx context.Context, req dto.RegisterReque
 		Email:           email,
 		FirstName:       strings.TrimSpace(req.FirstName),
 		LastName:        strings.TrimSpace(req.LastName),
-		EmailVerified:   false,
+		EmailVerified:   true,
 		ThemePreference: "SYSTEM",
 		CashBalance:     initialBalance,
 		RoleID:          role.ID,

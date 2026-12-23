@@ -29,10 +29,6 @@ func (s *AuthService) Login(ctx context.Context, email, password string) (string
 		return "", ErrBadCredentials
 	}
 
-	if !user.EmailVerified {
-		return "", ErrEmailNotVerified
-	}
-
 	if user.Password == nil || !auth.CheckPassword(*user.Password, password) {
 		return "", ErrBadCredentials
 	}
