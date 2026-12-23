@@ -1,11 +1,12 @@
 #!/bin/bash
 # Automated PostgreSQL backup to S3
-# Installed as a cron job: 0 4 * * * /opt/tradingsandbox/infrastructure/backup-db.sh
+# Scheduled in infrastructure/cron/tradingsandbox
 #
 # Runs pg_dump inside the postgres container, compresses the output,
 # uploads to S3, and removes backups older than 7 days.
 
 set -euo pipefail
+umask 077 # the dump contains user data
 
 LOG="/var/log/tradingsandbox-backup.log"
 S3_BUCKET="tradingsandbox-backups"
@@ -26,6 +27,7 @@ cleanup() {
     rm -f "$DUMP_FILE"
 }
 trap cleanup EXIT
+trap 'log "ERROR: backup failed on line $LINENO"' ERR
 
 # Verify container is running
 if ! docker inspect --format='{{.State.Status}}' "$CONTAINER" 2>/dev/null | grep -q running; then

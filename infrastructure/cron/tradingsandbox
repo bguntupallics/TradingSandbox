@@ -1,0 +1,13 @@
+# Scheduled jobs on the production server. Times are UTC.
+# Installed to /etc/cron.d/ by infrastructure/setup-host.sh. Edit it here:
+# changes made on the server are overwritten by the next deploy.
+PATH=/usr/local/bin:/usr/bin:/bin
+
+# Restart unhealthy containers
+* * * * *  root  /opt/tradingsandbox/infrastructure/health-check.sh
+# Record whether the public site is up, in CloudWatch
+0 * * * *  root  /opt/tradingsandbox/infrastructure/canary.sh
+# Back up the database to S3
+0 4 * * *  root  /opt/tradingsandbox/infrastructure/backup-db.sh
+# Free disk space used by old Docker images and build cache
+0 3 * * 0  root  /opt/tradingsandbox/infrastructure/disk-cleanup.sh

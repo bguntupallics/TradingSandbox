@@ -32,27 +32,6 @@ jobs:
             chmod +x infrastructure/fetch-secrets.sh
             infrastructure/fetch-secrets.sh
 
-            # Ensure nginx WebSocket proxy config is present
-            if [ -f /etc/nginx/conf.d/tradingsandbox.conf ]; then
-              if ! grep -q '/ws/' /etc/nginx/conf.d/tradingsandbox.conf; then
-                # Insert WebSocket location block before the closing brace of the server block
-                sudo sed -i '/^}/i \
-            location /ws/ {\
-                proxy_pass http://127.0.0.1:8080/ws/;\
-                proxy_http_version 1.1;\
-                proxy_set_header Upgrade \$http_upgrade;\
-                proxy_set_header Connection "upgrade";\
-                proxy_set_header Host \$host;\
-                proxy_set_header X-Real-IP \$remote_addr;\
-                proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;\
-                proxy_set_header X-Forwarded-Proto \$scheme;\
-                proxy_read_timeout 86400;\
-            }' /etc/nginx/conf.d/tradingsandbox.conf
-                sudo nginx -t && sudo systemctl reload nginx
-                echo "Nginx WebSocket config added and reloaded"
-              fi
-            fi
-
             # Build images FIRST — if this fails, old containers keep running
             COMPOSE="docker-compose -f docker-compose.prod.yml"
             if [ -f docker-compose.cloudwatch.yml ]; then
@@ -70,37 +49,8 @@ jobs:
             # Clean up old Docker images to save disk space
             docker image prune -f
 
-            # Ensure state directory exists for canary tracking
-            sudo mkdir -p /var/lib/tradingsandbox
-
-            # Ensure health watchdog cron is installed (silent auto-healer, no alerts)
-            if [ -f infrastructure/health-check.sh ]; then
-              chmod +x infrastructure/health-check.sh
-              sudo mkdir -p /etc/cron.d
-              echo '* * * * * root /opt/tradingsandbox/infrastructure/health-check.sh' | sudo tee /etc/cron.d/tradingsandbox-watchdog > /dev/null
-              sudo chmod 644 /etc/cron.d/tradingsandbox-watchdog
-            fi
-
-            # Install canary monitor (logs UP/DOWN to CloudWatch Logs)
-            if [ -f infrastructure/canary.sh ]; then
-              chmod +x infrastructure/canary.sh
-              echo '0 * * * * root /opt/tradingsandbox/infrastructure/canary.sh' | sudo tee /etc/cron.d/tradingsandbox-canary > /dev/null
-              sudo chmod 644 /etc/cron.d/tradingsandbox-canary
-            fi
-
-            # Install daily DB backup cron (runs at 4:00 AM UTC)
-            if [ -f infrastructure/backup-db.sh ]; then
-              chmod +x infrastructure/backup-db.sh
-              echo '0 4 * * * root /opt/tradingsandbox/infrastructure/backup-db.sh' | sudo tee /etc/cron.d/tradingsandbox-backup > /dev/null
-              sudo chmod 644 /etc/cron.d/tradingsandbox-backup
-            fi
-
-            # Install weekly disk cleanup cron (runs Sunday at 3:00 AM UTC)
-            if [ -f infrastructure/disk-cleanup.sh ]; then
-              chmod +x infrastructure/disk-cleanup.sh
-              echo '0 3 * * 0 root /opt/tradingsandbox/infrastructure/disk-cleanup.sh' | sudo tee /etc/cron.d/tradingsandbox-cleanup > /dev/null
-              sudo chmod 644 /etc/cron.d/tradingsandbox-cleanup
-            fi
+            # Install cron jobs and nginx config from the repo
+            sudo infrastructure/setup-host.sh
 
             echo "Deploy complete. Container status:"
             $COMPOSE ps

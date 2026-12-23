@@ -1,6 +1,6 @@
 #!/bin/bash
 # Weekly Docker disk cleanup
-# Installed as a cron job: 0 3 * * 0 /opt/tradingsandbox/infrastructure/disk-cleanup.sh
+# Scheduled in infrastructure/cron/tradingsandbox
 #
 # Removes dangling images, build cache, and stopped containers
 # to prevent the EC2 instance's disk from filling up.

@@ -7,5 +7,5 @@ variable "aws_region" {
 variable "instance_type" {
   description = "EC2 instance type"
   type        = string
-  default     = "t3.micro"  # Free tier eligible (12 months), 1GB RAM + swap
+  default     = "t3.micro" # Free tier eligible (12 months), 1GB RAM + swap
 }

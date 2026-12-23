@@ -166,6 +166,40 @@ resource "aws_iam_role_policy" "cloudwatch_logs" {
   })
 }
 
+# Database backups, written by infrastructure/backup-db.sh. Both resources were
+# created by hand; the import blocks adopt them without recreating anything.
+import {
+  to = aws_s3_bucket.backups
+  id = "tradingsandbox-backups"
+}
+
+resource "aws_s3_bucket" "backups" {
+  bucket = "tradingsandbox-backups"
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+import {
+  to = aws_iam_role_policy.db_backup
+  id = "tradingsandbox-minimal-ec2:db-backup-s3"
+}
+
+resource "aws_iam_role_policy" "db_backup" {
+  name = "db-backup-s3"
+  role = aws_iam_role.ec2.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = ["s3:PutObject", "s3:GetObject", "s3:ListBucket", "s3:DeleteObject"]
+      Resource = [aws_s3_bucket.backups.arn, "${aws_s3_bucket.backups.arn}/*"]
+    }]
+  })
+}
+
 resource "aws_iam_role_policy" "ssm_read" {
   name = "ssm-read-secrets"
   role = aws_iam_role.ec2.id
@@ -198,6 +232,13 @@ resource "aws_iam_instance_profile" "ec2" {
 # EC2 instance - t3.small is enough to run all services
 # t3.micro is free tier but may be too small for Java
 resource "aws_instance" "app" {
+  # The production database lives on this server's disk. Never replace it just
+  # because a newer base image exists or the first-boot script was edited.
+  lifecycle {
+    prevent_destroy = true
+    ignore_changes  = [ami, user_data]
+  }
+
   ami                    = data.aws_ami.amazon_linux.id
   instance_type          = var.instance_type
   key_name               = aws_key_pair.deployer.key_name
@@ -243,11 +284,10 @@ resource "aws_instance" "app" {
     mkdir -p /opt/tradingsandbox
     chown ec2-user:ec2-user /opt/tradingsandbox
 
-    # Install health watchdog cron (runs every 2 minutes)
-    cat > /etc/cron.d/tradingsandbox-watchdog << 'CRON'
-*/2 * * * * root /opt/tradingsandbox/infrastructure/health-check.sh
-CRON
-    chmod 644 /etc/cron.d/tradingsandbox-watchdog
+    # Web server and certificates. nginx config and cron jobs are installed by
+    # infrastructure/setup-host.sh on each deploy.
+    dnf install -y nginx certbot python3-certbot-nginx cronie
+    systemctl enable --now nginx crond certbot-renew.timer
 
     # Log completion
     echo "Setup complete" > /var/log/user-data-complete.log

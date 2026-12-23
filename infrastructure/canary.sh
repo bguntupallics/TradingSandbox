@@ -1,8 +1,8 @@
 #!/bin/bash
 # Canary monitor for TradingSandbox
-# Installed as a cron job: 0 * * * * /opt/tradingsandbox/infrastructure/canary.sh
+# Scheduled in infrastructure/cron/tradingsandbox
 #
-# Hits the public health endpoint every 5 minutes and logs the result
+# Hits the public health endpoint every hour and logs the result
 # to CloudWatch Logs. Check status at your leisure with:
 #   aws logs tail /tradingsandbox/canary --since 1h --region us-west-2
 
