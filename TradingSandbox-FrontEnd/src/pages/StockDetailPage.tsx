@@ -12,15 +12,12 @@ import {
     recordSearchHistory,
 } from '../services/api';
 import type { PriceData, TimePeriod, CompanyInfo } from '../services/api';
+import { withLiveTrade, type LiveTrade } from '../utils/livePrice';
 import UnifiedChart from '../components/UnifiedChart';
 import TradePanel from '../components/TradePanel';
 import { toETMinutes, formatMarketTime, MARKET_OPEN, MARKET_CLOSE, pickCategoryTicks } from '../utils/chartUtils';
 import Skeleton, { SkeletonRow, SkeletonBlock } from '../components/Skeleton';
 import { useLivePrice } from '../hooks/useLivePrice';
-interface TradeResponse {
-    symbol: string;
-    price: number;
-}
 
 const formatLargeNumber = (num: number): string => {
     if (num >= 1_000_000_000_000) return `$${(num / 1_000_000_000_000).toFixed(2)}T`;
@@ -37,8 +34,7 @@ export default function StockDetailPage() {
     const [companyInfo, setCompanyInfo] = useState<CompanyInfo | null>(null);
     const [priceData, setPriceData] = useState<PriceData[]>([]);
     const [selectedPeriod, setSelectedPeriod] = useState<TimePeriod>('1D');
-    const [latestPrice, setLatestPrice] = useState<number | null>(null);
-    const [priceChange, setPriceChange] = useState<number>(0);
+    const [latestTrade, setLatestTrade] = useState<LiveTrade | null>(null);
     const [loading, setLoading] = useState(true);
     const [chartLoading, setChartLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -48,13 +44,14 @@ export default function StockDetailPage() {
 
     // Live price via WebSocket
     const liveSymbol = useMemo(() => (loading ? null : upperSymbol), [loading, upperSymbol]);
-    const { price: livePrice } = useLivePrice(liveSymbol, latestPrice);
+    const latestPrice = latestTrade?.price ?? null;
+    const { price: livePrice, timestamp: liveTimestamp } = useLivePrice(liveSymbol, latestPrice);
 
     useEffect(() => {
-        if (livePrice !== null) {
-            setLatestPrice(livePrice);
+        if (livePrice !== null && liveTimestamp !== null) {
+            setLatestTrade({ price: livePrice, timestamp: liveTimestamp });
         }
-    }, [livePrice]);
+    }, [livePrice, liveTimestamp]);
 
     // Initial data fetch
     useEffect(() => {
@@ -70,7 +67,7 @@ export default function StockDetailPage() {
             fetchCompanyInfo(upperSymbol),
             fetchPricesByPeriod(upperSymbol, selectedPeriod),
             checkWatchlistStatus(upperSymbol),
-            fetchApi<TradeResponse>(`/api/prices/${upperSymbol}/latest-trade`).catch(
+            fetchApi<LiveTrade>(`/api/prices/${upperSymbol}/latest-trade`).catch(
                 () => null
             ),
         ])
@@ -80,16 +77,10 @@ export default function StockDetailPage() {
                 setIsWatching(watching);
 
                 if (trade) {
-                    setLatestPrice(trade.price);
+                    setLatestTrade(trade);
                 } else if (prices.length > 0) {
-                    setLatestPrice(prices[prices.length - 1].closingPrice);
-                }
-
-                if (prices.length >= 2) {
-                    setPriceChange(
-                        prices[prices.length - 1].closingPrice -
-                            prices[0].closingPrice
-                    );
+                    const last = prices[prices.length - 1];
+                    setLatestTrade({ price: last.closingPrice, timestamp: last.timestamp });
                 }
 
                 recordSearchHistory(upperSymbol).catch(() => {});
@@ -111,12 +102,6 @@ export default function StockDetailPage() {
             .then((prices) => {
                 if (requestId !== requestIdRef.current) return;
                 setPriceData(prices);
-                if (prices.length >= 2) {
-                    setPriceChange(
-                        prices[prices.length - 1].closingPrice -
-                            prices[0].closingPrice
-                    );
-                }
             })
             .catch(() => {
                 if (requestId !== requestIdRef.current) return;
@@ -128,6 +113,22 @@ export default function StockDetailPage() {
                 }
             });
     }, [selectedPeriod]);
+
+    // While 1D or 1W is open, pick up new bars every minute. In between, live trades
+    // move the end of the line.
+    useEffect(() => {
+        if (!upperSymbol || loading || (selectedPeriod !== '1D' && selectedPeriod !== '1W')) return;
+        const timer = setInterval(() => {
+            const requestId = requestIdRef.current;
+            fetchPricesByPeriod(upperSymbol, selectedPeriod)
+                .then((prices) => {
+                    // Keep what's shown if the refresh failed or the chart has moved on
+                    if (prices.length > 0 && requestId === requestIdRef.current) setPriceData(prices);
+                })
+                .catch(() => {});
+        }, 60_000);
+        return () => clearInterval(timer);
+    }, [upperSymbol, selectedPeriod, loading]);
 
     const handleToggleWatchlist = async () => {
         setWatchlistLoading(true);
@@ -146,14 +147,19 @@ export default function StockDetailPage() {
         }
     };
 
-    // Transform priceData → { x, y }[]
+    const chartData = useMemo(
+        () => withLiveTrade(priceData, latestTrade, selectedPeriod),
+        [priceData, latestTrade, selectedPeriod],
+    );
+
+    // Transform chartData → { x, y }[]
     const isIntraday = selectedPeriod === '1D';
     const chartPoints = useMemo(() => {
         if (isIntraday) {
-            return priceData.map(d => ({ x: toETMinutes(d.timestamp) as string | number, y: d.closingPrice }));
+            return chartData.map(d => ({ x: toETMinutes(d.timestamp) as string | number, y: d.closingPrice }));
         }
-        return priceData.map(d => ({ x: d.dateLabel as string | number, y: d.closingPrice }));
-    }, [priceData, isIntraday]);
+        return chartData.map(d => ({ x: d.dateLabel as string | number, y: d.closingPrice }));
+    }, [chartData, isIntraday]);
 
     const chartXAxisConfig = useMemo(() => {
         if (isIntraday) {
@@ -174,7 +180,7 @@ export default function StockDetailPage() {
     }, [isIntraday, chartPoints]);
 
     const chartYAxisConfig = useMemo(() => {
-        const prices = priceData.map(d => d.closingPrice);
+        const prices = chartData.map(d => d.closingPrice);
         const minPrice = prices.length > 0 ? Math.min(...prices) : 0;
         const maxPrice = prices.length > 0 ? Math.max(...prices) : 0;
         const range = maxPrice - minPrice;
@@ -188,7 +194,7 @@ export default function StockDetailPage() {
             tickCount: 6,
             width: 70,
         };
-    }, [priceData]);
+    }, [chartData]);
 
     const chartTooltipConfig = useMemo(() => ({
         formatter: (value: number) => [`$${value.toFixed(2)}`, 'Price'] as [string, string],
@@ -198,14 +204,16 @@ export default function StockDetailPage() {
     }), [isIntraday]);
 
     const firstPrice = priceData.length ? priceData[0].closingPrice : undefined;
+    const priceChange =
+        latestPrice !== null && firstPrice !== undefined ? latestPrice - firstPrice : 0;
     const chartIsPositive = priceChange >= 0;
 
     const handleTradeComplete = () => {
         // Refetch latest price
-        fetchApi<TradeResponse>(
+        fetchApi<LiveTrade>(
             `/api/prices/${upperSymbol}/latest-trade`
         )
-            .then((trade) => setLatestPrice(trade.price))
+            .then(setLatestTrade)
             .catch(() => {});
     };
 
@@ -220,7 +228,7 @@ export default function StockDetailPage() {
                     <Skeleton width="140px" height="2.25rem" />
                     <Skeleton width="100px" height="1rem" style={{ marginTop: '0.5rem' }} />
                 </div>
-                <SkeletonBlock height="350px" />
+                <SkeletonBlock height="240px" />
                 <div className="panel" style={{ marginTop: '1rem' }}>
                     <SkeletonRow lines={4} />
                 </div>
@@ -238,10 +246,7 @@ export default function StockDetailPage() {
     }
 
     const isPositive = priceChange >= 0;
-    const percentChange =
-        priceData.length >= 2 && priceData[0].closingPrice !== 0
-            ? (priceChange / priceData[0].closingPrice) * 100
-            : 0;
+    const percentChange = firstPrice ? (priceChange / firstPrice) * 100 : 0;
 
     return (
         <div className="container dashboard fade-in">
