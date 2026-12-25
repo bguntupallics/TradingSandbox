@@ -80,14 +80,15 @@ Individual: `make run-api`, `make run-frontend`, `make run-data`
 
 - **Domain:** https://bhargavguntupalli.com
 - **Host:** AWS EC2 instance, all services run as Docker containers via `docker-compose.prod.yml`
-- **CI/CD:** GitHub Actions (`.github/workflows/deploy.yml`) — every push to `main` SSHes into EC2, pulls latest, rebuilds containers, restarts
-- **Manual deploy:** `./deploy.sh <SERVER_IP>` — runs integration tests locally, rsyncs code to EC2, builds containers, restarts
+- **CI/CD:** GitHub Actions (`.github/workflows/deploy.yml`) — every push to `main` runs all unit tests, builds images on GitHub (ghcr.io, tagged by folder contents), then `infrastructure/deploy.sh` on EC2 switches to them and rolls back if a service is unhealthy
+- **Rollbacks don't undo database changes:** `db/migrate.go` must only make changes the previous version can live with
+- **Integration tests** need Alpaca keys, so they don't run on GitHub. Run `make test-integration` before pushing API changes
 - **Secrets:** fetched from AWS SSM Parameter Store (`/tradingsandbox/prod/`) via `infrastructure/fetch-secrets.sh` → `.env.prod`
 - **Logs:** CloudWatch via `docker-compose.cloudwatch.yml` (awslogs driver)
   - Log groups: `/tradingsandbox/api`, `/tradingsandbox/data-acq`, `/tradingsandbox/db`, `/tradingsandbox/frontend`
   - Region: `us-west-2`
 - **Production compose:** `docker-compose -f docker-compose.prod.yml -f docker-compose.cloudwatch.yml up -d`
-- **Frontend:** served via Nginx on port 80 (container port 3000 → 80), Vite builds at image build time with `VITE_API_BASE_URL` arg
+- **Frontend:** served via Nginx on port 80 (container port 3000 → 80), Vite builds at image build time; the API address is set in its Dockerfile
 - **Internal networking:** API (8080), DataAcquisition (8000), PostgreSQL (5432) all bound to 127.0.0.1 — only frontend is public-facing
 - **Host config:** nginx (`infrastructure/nginx/`) and cron jobs (`infrastructure/cron/`) are installed on every deploy by `infrastructure/setup-host.sh`. Never edit them on the server. See `infrastructure/README.md`
 - **Tracking deploys:** `gh run list` to check GitHub Actions status

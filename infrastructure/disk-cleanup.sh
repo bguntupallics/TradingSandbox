@@ -19,8 +19,8 @@ log "START disk cleanup (images size before: ${BEFORE:-unknown})"
 # Remove dangling images (untagged, not used by any container)
 docker image prune -f >> /dev/null 2>&1
 
-# Remove build cache older than 7 days
-docker builder prune -f --filter "until=168h" >> /dev/null 2>&1
+# Remove build cache. Images are built on GitHub, so none of it is needed here
+docker builder prune -af >> /dev/null 2>&1
 
 # Remove stopped containers (shouldn't exist with restart: unless-stopped, but just in case)
 docker container prune -f >> /dev/null 2>&1

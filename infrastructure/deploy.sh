@@ -1,65 +1,72 @@
 #!/bin/bash
-set -e
+# Switches the server to the version of the repo that is checked out, and back to
+# the previous version if the new one doesn't work.
+#
+# Run on the server by .github/workflows/deploy.yml, which has already built the
+# images. Usage: infrastructure/deploy.sh <commit to go back to>
 
-# TradingSandbox deployment script
-# Usage: ssh into EC2, then run this script
+set -euo pipefail
 
-APP_DIR="/opt/tradingsandbox"
-REPO_URL="https://github.com/bhargavguntupalli/TradingSandbox.git"
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+PREVIOUS=${1:?usage: deploy.sh <commit to go back to>}
 
-echo "=== TradingSandbox Deploy ==="
+compose() {
+    docker-compose -f docker-compose.prod.yml -f docker-compose.cloudwatch.yml --env-file .env.prod "$@"
+}
 
-# Check if repo exists, clone or pull
-if [ -d "$APP_DIR/.git" ]; then
-    echo "Pulling latest changes..."
-    cd "$APP_DIR"
-    git pull origin main
-else
-    echo "Cloning repository..."
-    git clone "$REPO_URL" "$APP_DIR"
-    cd "$APP_DIR"
-fi
+# Waits up to two minutes for every service to respond
+wait_until_healthy() {
+    local url attempt
+    for url in localhost:8080/actuator/health localhost:8000/health localhost:3000/health; do
+        for attempt in {1..60}; do
+            curl -sf -m 3 -o /dev/null "$url" && continue 2
+            sleep 2
+        done
+        echo "ERROR: no healthy response from $url" >&2
+        return 1
+    done
+}
 
-# Check for .env file
-if [ ! -f "$APP_DIR/.env.prod" ]; then
-    echo ""
-    echo "ERROR: .env.prod not found!"
-    echo "Create $APP_DIR/.env.prod with the following variables:"
-    echo ""
-    echo "  POSTGRES_USER=tradingsandbox"
-    echo "  POSTGRES_PASSWORD=<strong-password>"
-    echo "  JWT_SECRET=<random-secret>"
-    echo "  ADMIN_USERNAME=admin"
-    echo "  ADMIN_PASSWORD=<admin-password>"
-    echo "  ADMIN_FIRST_NAME=Admin"
-    echo "  ADMIN_LAST_NAME=User"
-    echo "  ADMIN_EMAIL=admin@tradingsandbox.com"
-    echo "  FASTAPI_ACCESS_KEY=<random-key>"
-    echo "  ALPACA_API_KEY=<your-alpaca-key>"
-    echo "  ALPACA_API_SECRET=<your-alpaca-secret>"
-    echo "  GOOGLE_CLIENT_ID=<your-google-client-id>"
-    echo "  GOOGLE_CLIENT_SECRET=<your-google-client-secret>"
-    echo "  APP_FRONTEND_URL=http://your-domain.com"
-    echo "  APP_BACKEND_URL=http://your-domain.com:8080"
-    echo "  APP_COOKIE_DOMAIN=your-domain.com"
-    echo "  VITE_API_BASE_URL=http://your-domain.com:8080"
-    echo ""
-    exit 1
-fi
+# The running version is untouched until all new images have been downloaded
+update() {
+    infrastructure/fetch-secrets.sh &&
+        compose pull --quiet api data-acq frontend &&
+        compose up -d --remove-orphans &&
+        wait_until_healthy
+}
 
-# Build and deploy
-echo "Building and starting services..."
-docker-compose -f docker-compose.prod.yml --env-file .env.prod down --remove-orphans 2>/dev/null || true
-docker-compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
+roll_back() {
+    echo "ERROR: deploy failed, going back to $PREVIOUS" >&2
+    compose logs --tail 30 api data-acq frontend >&2 || true
+    git reset --hard "$PREVIOUS"
+    mv .env.prod.previous .env.prod
+    compose up -d --remove-orphans
+    wait_until_healthy
+    echo "The previous version is running again" >&2
+}
 
-echo ""
-echo "Waiting for services to start..."
-sleep 10
+# A function, so bash has read all of it before roll_back changes this file
+main() {
+    # Keeps health-check.sh from restarting containers while they are being replaced
+    exec 9<.
+    flock 9
 
-# Check service health
-echo ""
-echo "=== Service Status ==="
-docker-compose -f docker-compose.prod.yml ps
+    cp -p .env.prod .env.prod.previous
+    if ! update; then
+        roll_back
+        exit 1
+    fi
+    rm .env.prod.previous
 
-echo ""
-echo "Deploy complete! Check logs with: docker-compose -f docker-compose.prod.yml logs -f"
+    # Install cron jobs and nginx config from the repo
+    sudo infrastructure/setup-host.sh
+
+    # Older versions stay available on ghcr.io
+    docker image prune -af >/dev/null
+
+    echo "Deploy complete:"
+    compose ps
+    exit
+}
+
+main

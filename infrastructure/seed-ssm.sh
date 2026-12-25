@@ -24,8 +24,8 @@ fi
 # Keys that should be stored as SecureString (encrypted with default aws/ssm KMS key)
 SECURE_KEYS="POSTGRES_PASSWORD JWT_SECRET ADMIN_PASSWORD FASTAPI_ACCESS_KEY ALPACA_API_KEY ALPACA_API_SECRET GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET ACCESS_KEY_HASH"
 
-# Keys to store (secrets + non-secret config that the fetch script needs)
-ALL_KEYS="$SECURE_KEYS VITE_API_BASE_URL"
+# Keys to store
+ALL_KEYS="$SECURE_KEYS"
 
 echo "Seeding SSM parameters from $ENV_FILE..."
 echo ""

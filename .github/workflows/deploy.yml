@@ -1,56 +1,122 @@
-name: Deploy to EC2
+name: Test and deploy
 
 on:
   push:
     branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One deploy at a time, and never interrupt one that is running
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  deploy:
+  test-api:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: TradingSandbox-Go-API
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: TradingSandbox-Go-API/go.mod
+          cache-dependency-path: TradingSandbox-Go-API/go.sum
+      - run: go vet ./...
+      # The integration tests need a database and Alpaca keys, so only check they compile
+      - run: go vet -tags integration ./...
+      - run: go test ./...
+
+  test-data:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: DataAcquisition
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: DataAcquisition/requirements.txt
+      - run: pip install -r requirements.txt
+      - run: python -m pytest
+
+  test-frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: TradingSandbox-FrontEnd
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: TradingSandbox-FrontEnd/package-lock.json
+      - run: npm ci
+      - run: npx tsc -b
+      - run: npm run lint
+      - run: npx vitest run
+
+  build:
+    needs: [test-api, test-data, test-frontend]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        include:
+          - { service: api, dir: TradingSandbox-Go-API }
+          - { service: data-acq, dir: DataAcquisition }
+          - { service: frontend, dir: TradingSandbox-FrontEnd }
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build and push the image
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          # Tagged by the folder's contents, so services that didn't change are
+          # neither rebuilt nor restarted. fetch-secrets.sh works out the same tags.
+          IMAGE=ghcr.io/bguntupallics/tradingsandbox-${{ matrix.service }}:$(git rev-parse HEAD:${{ matrix.dir }})
+          if docker manifest inspect "$IMAGE" >/dev/null 2>&1; then
+            echo "Already built: $IMAGE"
+          else
+            docker build --pull --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" -t "$IMAGE" ${{ matrix.dir }}
+            docker push "$IMAGE"
+          fi
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
     steps:
       - name: Deploy via SSH
         uses: appleboy/ssh-action@v1
+        env:
+          TOKEN: ${{ github.token }} # expires when this job ends
         with:
           host: ${{ secrets.EC2_HOST }}
           username: ec2-user
           key: ${{ secrets.EC2_SSH_KEY }}
+          envs: TOKEN,GITHUB_SHA
           script: |
             set -e
+            export DOCKER_CONFIG=$(mktemp -d)
+            trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+            echo "$TOKEN" | docker login ghcr.io -u github --password-stdin 2>/dev/null
+
             cd /opt/tradingsandbox
-
-            # Init repo if not already cloned
-            if [ ! -d ".git" ]; then
-              git init
-              git remote add origin https://github.com/bguntupallics/TradingSandbox.git
-            fi
-
-            # Pull latest
+            PREVIOUS=$(git rev-parse HEAD)
             git fetch origin main
-            git reset --hard origin/main
-
-            # Fetch secrets from SSM Parameter Store → .env.prod
-            chmod +x infrastructure/fetch-secrets.sh
-            infrastructure/fetch-secrets.sh
-
-            # Build images FIRST — if this fails, old containers keep running
-            COMPOSE="docker-compose -f docker-compose.prod.yml"
-            if [ -f docker-compose.cloudwatch.yml ]; then
-              COMPOSE="$COMPOSE -f docker-compose.cloudwatch.yml"
-            fi
-            COMPOSE="$COMPOSE --env-file .env.prod"
-
-            echo "Building images..."
-            $COMPOSE build
-
-            # Images built successfully — now swap containers
-            echo "Restarting services..."
-            $COMPOSE up -d --remove-orphans
-
-            # Clean up old Docker images to save disk space
-            docker image prune -f
-
-            # Install cron jobs and nginx config from the repo
-            sudo infrastructure/setup-host.sh
-
-            echo "Deploy complete. Container status:"
-            $COMPOSE ps
+            git reset --hard "$GITHUB_SHA"
+            infrastructure/deploy.sh "$PREVIOUS"

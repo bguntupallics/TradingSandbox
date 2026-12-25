@@ -1,3 +1,4 @@
+# Images are built by .github/workflows/deploy.yml. fetch-secrets.sh sets the tags.
 services:
   db:
     image: postgres:15-alpine
@@ -25,9 +26,7 @@ services:
       retries: 5
 
   api:
-    build:
-      context: ./TradingSandbox-Go-API
-      dockerfile: Dockerfile
+    image: ghcr.io/bguntupallics/tradingsandbox-api:${API_TAG:?API_TAG required}
     container_name: api
     restart: unless-stopped
     mem_limit: 256m
@@ -77,9 +76,7 @@ services:
       start_period: 5s
 
   data-acq:
-    build:
-      context: ./DataAcquisition
-      dockerfile: Dockerfile
+    image: ghcr.io/bguntupallics/tradingsandbox-data-acq:${DATA_ACQ_TAG:?DATA_ACQ_TAG required}
     container_name: data-acq
     restart: unless-stopped
     mem_limit: 512m
@@ -111,11 +108,7 @@ services:
       retries: 3
 
   frontend:
-    build:
-      context: ./TradingSandbox-FrontEnd
-      dockerfile: Dockerfile
-      args:
-        VITE_API_BASE_URL: ${VITE_API_BASE_URL}
+    image: ghcr.io/bguntupallics/tradingsandbox-frontend:${FRONTEND_TAG:?FRONTEND_TAG required}
     container_name: frontend
     restart: unless-stopped
     mem_limit: 128m

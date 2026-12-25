@@ -107,4 +107,4 @@ Pushes to `main` auto-deploy to EC2 via GitHub Actions. The deploy:
 2. Swaps to new containers with `docker-compose up -d`
 3. Installs a health watchdog cron that auto-restarts unhealthy containers
 
-Manual deploy: `./deploy.sh <SERVER_IP>` (runs integration tests first).
+See [infrastructure/README.md](infrastructure/README.md) for how deploys work and how to undo one.

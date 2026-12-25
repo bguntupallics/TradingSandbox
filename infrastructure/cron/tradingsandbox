@@ -8,6 +8,6 @@ PATH=/usr/local/bin:/usr/bin:/bin
 # Record whether the public site is up, in CloudWatch
 0 * * * *  root  /opt/tradingsandbox/infrastructure/canary.sh
 # Back up the database to S3
-0 4 * * *  root  /opt/tradingsandbox/infrastructure/backup-db.sh
+20 * * * *  root  /opt/tradingsandbox/infrastructure/backup-db.sh
 # Free disk space used by old Docker images and build cache
 0 3 * * 0  root  /opt/tradingsandbox/infrastructure/disk-cleanup.sh

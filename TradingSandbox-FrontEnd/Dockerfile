@@ -12,10 +12,8 @@ RUN npm ci
 # Copy source code
 COPY . .
 
-# Build arguments for environment-specific API URL
-ARG VITE_API_BASE_URL
-ENV VITE_API_BASE_URL=${VITE_API_BASE_URL}
-ENV VITE_API_BASE=${VITE_API_BASE_URL}
+# Where the site finds the API
+ENV VITE_API_BASE=https://bhargavguntupalli.com
 
 # Build the application
 RUN npm run build

@@ -18,6 +18,10 @@ if [ -f "$COMPOSE_DIR/docker-compose.cloudwatch.yml" ]; then
 fi
 COMPOSE_CMD="$COMPOSE_CMD --env-file $ENV_FILE"
 
+# Leave containers alone while deploy.sh is replacing them
+exec 9<"$COMPOSE_DIR"
+flock -n 9 || exit 0
+
 CONTAINERS=("postgres" "api" "data-acq" "frontend")
 RESTARTED=false
 
