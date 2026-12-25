@@ -70,8 +70,12 @@ export function withLiveTrade(bars: PriceData[], trade: LiveTrade | null, period
     const last = bars[bars.length - 1];
     const age = new Date(trade.timestamp).getTime() - new Date(last.timestamp).getTime();
     if (Number.isNaN(age) || age < 0) return bars;
-    // The 1D chart ends at the close
-    if (period === '1D' && toETMinutes(trade.timestamp) > MARKET_CLOSE) return bars;
+    if (period === '1D') {
+        // The chart covers one session, which before the open is the previous day's
+        const minutes = toETMinutes(trade.timestamp);
+        if (toETDate(trade.timestamp) !== toETDate(last.timestamp)) return bars;
+        if (minutes < MARKET_OPEN || minutes > MARKET_CLOSE) return bars;
+    }
 
     if (age < BAR_LENGTH[period]) {
         return [...bars.slice(0, -1), { ...last, closingPrice: trade.price }];

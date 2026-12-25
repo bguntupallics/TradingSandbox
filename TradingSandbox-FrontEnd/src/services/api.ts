@@ -181,6 +181,13 @@ export interface PortfolioData {
     holdings: HoldingData[];
 }
 
+/** The portfolio at the last close, available while the market is closed. */
+export interface PortfolioClose {
+    value: number;
+    preMarket: boolean; // today's session hasn't started yet
+    unchangedPrices: Record<string, number> | null; // closes of holdings that haven't traded since
+}
+
 export interface TradeHistoryItem {
     id: number;
     symbol: string;
@@ -272,6 +279,10 @@ export async function executeTrade(request: TradeRequest): Promise<TradeResult> 
 
 export async function fetchPortfolio(): Promise<PortfolioData> {
     return fetchApi<PortfolioData>('/api/trade/portfolio');
+}
+
+export async function fetchPortfolioClose(): Promise<PortfolioClose | null> {
+    return fetchApi<PortfolioClose | null>('/api/trade/portfolio/close');
 }
 
 export async function fetchTradeHistory(): Promise<TradeHistoryItem[]> {

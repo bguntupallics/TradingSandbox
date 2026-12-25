@@ -10,6 +10,7 @@ vi.mock('../services/api', async (importOriginal) => ({
     fetchPendingOrders: vi.fn().mockResolvedValue([]),
     fetchWatchlist: vi.fn().mockResolvedValue([]),
     fetchMarketHours: vi.fn().mockResolvedValue(null),
+    fetchPortfolioClose: vi.fn().mockResolvedValue(null),
     fetchPortfolioHistory: vi.fn().mockResolvedValue([]),
 }));
 

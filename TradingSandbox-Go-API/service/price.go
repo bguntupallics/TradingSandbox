@@ -268,8 +268,9 @@ func (s *PriceService) FindByPeriod(ctx context.Context, symbol string, period d
 	var start time.Time
 
 	if period.Label == "1D" {
-		// For intraday, start from market open (9:30 AM) today
-		start = time.Date(now.Year(), now.Month(), now.Day(), 9, 30, 0, 0, nyLoc)
+		// The latest session: on a weekend or before the open, the last trading day
+		session, _ := s.LatestSession(ctx, now)
+		start = session.Open
 	} else {
 		start = now.AddDate(0, 0, -period.DaysBack)
 	}

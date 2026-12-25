@@ -222,6 +222,7 @@ func main() {
 		r.Get("/api/trade/pending-orders", tradeHandler.GetPendingOrders)
 		r.Delete("/api/trade/pending-orders/{id}", tradeHandler.CancelPendingOrder)
 		r.Get("/api/trade/portfolio/history", tradeHandler.GetPortfolioHistory)
+		r.Get("/api/trade/portfolio/close", tradeHandler.GetPortfolioClose)
 
 		// Prices
 		r.Get("/api/prices/{symbol}/latest-trade", priceHandler.LatestTrade)

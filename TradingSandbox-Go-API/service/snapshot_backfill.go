@@ -76,7 +76,7 @@ func (s *SnapshotService) fillMissingDays(ctx context.Context, positions []model
 		if closes[t.Symbol] != nil {
 			continue
 		}
-		if closes[t.Symbol], err = s.priceSvc.dailyCloses(ctx, t.Symbol, missing[0], missing[len(missing)-1]); err != nil {
+		if closes[t.Symbol], err = s.priceSvc.officialCloses(ctx, t.Symbol, missing[0], missing[len(missing)-1]); err != nil {
 			return 0, err
 		}
 	}
@@ -167,22 +167,4 @@ days:
 		values = append(values, value)
 	}
 	return values
-}
-
-// dailyCloses returns a symbol's split-adjusted closing prices by market date.
-func (s *PriceService) dailyCloses(ctx context.Context, symbol string, from, to time.Time) (map[time.Time]decimal.Decimal, error) {
-	// The end date is exclusive of that day's bar, so ask for one more day
-	bars, err := s.fetchBars(ctx, symbol, "1Day", from.Format("2006-01-02"), to.AddDate(0, 0, 1).Format("2006-01-02"))
-	if err != nil {
-		return nil, err
-	}
-	closes := make(map[time.Time]decimal.Decimal, len(bars))
-	for _, bar := range bars {
-		t, err := time.Parse(time.RFC3339, bar.Timestamp)
-		if err != nil {
-			return nil, err
-		}
-		closes[marketDate(t)] = decimal.NewFromFloat(bar.Close)
-	}
-	return closes, nil
 }

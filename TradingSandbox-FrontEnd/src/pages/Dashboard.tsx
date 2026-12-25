@@ -21,8 +21,10 @@ import { Star, X } from 'lucide-react';
 import { useToast } from '../contexts/ToastContext';
 import { useLivePrices } from '../hooks/useLivePrice';
 import { useMarketClose } from '../hooks/useMarketClose';
+import { usePortfolioClose } from '../hooks/usePortfolioClose';
+import PriceChange from '../components/PriceChange';
 import UnifiedChart from '../components/UnifiedChart';
-import { toETMinutes, formatMarketTime, MARKET_OPEN, pickCategoryTicks, sessionTicks } from '../utils/chartUtils';
+import { toETDate, toETMinutes, formatMarketTime, MARKET_OPEN, pickCategoryTicks, sessionTicks } from '../utils/chartUtils';
 type HistoryPeriod = '1D' | '1W' | '1M' | '3M' | '6M' | '1Y' | '5Y' | 'ALL';
 
 const HISTORY_DAYS: Record<HistoryPeriod, number> = {
@@ -53,7 +55,7 @@ export default function Dashboard() {
     const [historyPeriod, setHistoryPeriod] = useState<HistoryPeriod>('1D');
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
-    const marketClose = useMarketClose();
+    const portfolioClose = usePortfolioClose();
     const navigate = useNavigate();
     const { showToast } = useToast();
 
@@ -143,7 +145,13 @@ export default function Dashboard() {
         return prices;
     }, [portfolio, watchlist]);
 
-    const livePrices = useLivePrices(liveSymbols, initialPrices);
+    const latestPrices = useLivePrices(liveSymbols, initialPrices);
+    // After the close, a holding that hasn't traded since is worth its official close,
+    // which can differ by a few cents from the last trade in our price feed
+    const livePrices = useMemo(
+        () => ({ ...latestPrices, ...portfolioClose?.unchangedPrices }),
+        [latestPrices, portfolioClose],
+    );
 
     // Compute live portfolio value from WebSocket prices
     // Must be before early returns to satisfy Rules of Hooks
@@ -160,6 +168,12 @@ export default function Dashboard() {
     // Portfolio chart data — always show chart, flat line if no history
     const isIntraday = historyPeriod === '1D';
     const isWeekly = historyPeriod === '1W';
+    // The 1D chart shows the latest session, which isn't today on weekends or before the open
+    const lastEntry = portfolioHistory[portfolioHistory.length - 1];
+    const sessionDate = isIntraday && lastEntry ? toETDate(lastEntry.date) : null;
+    const marketClose = useMarketClose(sessionDate);
+    // Charts end at the close; after-hours moves are only shown in the header
+    const chartValue = portfolioClose?.value ?? livePortfolioValue;
     // Check if the history data spans a year boundary (e.g. Dec → Jan).
     const spansYears = useMemo(() => {
         if (portfolioHistory.length < 2) return false;
@@ -194,8 +208,10 @@ export default function Dashboard() {
                 y: s.totalValue,
             }));
 
-            // Append/update a live point from WebSocket prices
-            if (livePortfolioValue !== null) {
+            if (portfolioClose) {
+                data[data.length - 1].y = portfolioClose.value;
+            } else if (livePortfolioValue !== null && sessionDate === toETDate(new Date().toISOString())) {
+                // Append/update a live point from WebSocket prices
                 const nowMinutes = Math.min(toETMinutes(new Date().toISOString()), marketClose);
                 const lastPoint = data[data.length - 1];
                 if (lastPoint && lastPoint.x === nowMinutes) {
@@ -211,7 +227,7 @@ export default function Dashboard() {
         // The last entry is today, so keep it in step with the live value in the header
         const lastIndex = portfolioHistory.length - 1;
         const valueAt = (s: PortfolioSnapshot, i: number) =>
-            i === lastIndex && livePortfolioValue !== null ? livePortfolioValue : s.totalValue;
+            i === lastIndex && chartValue !== null ? chartValue : s.totalValue;
 
         // For 1W (hourly values), use numeric index as x to avoid duplicate category labels
         if (isWeekly) {
@@ -226,7 +242,7 @@ export default function Dashboard() {
             x: new Date(s.date).toLocaleDateString('en-US', { ...dateOpts, timeZone: 'UTC' }) as string | number,
             y: valueAt(s, i),
         }));
-    }, [portfolioHistory, historyPeriod, livePortfolioValue, portfolio, isIntraday, isWeekly, spansYears, dateOpts, marketClose]);
+    }, [portfolioHistory, historyPeriod, livePortfolioValue, portfolio, isIntraday, isWeekly, spansYears, dateOpts, marketClose, chartValue, portfolioClose, sessionDate]);
 
     const chartPositive = chartData.length >= 2
         ? chartData[chartData.length - 1].y >= chartData[0].y
@@ -384,13 +400,11 @@ export default function Dashboard() {
     if (!portfolio) return null;
 
     const displayPortfolioValue = livePortfolioValue ?? portfolio.totalPortfolioValue;
-    const liveHoldingsValue = displayPortfolioValue - portfolio.cashBalance - portfolio.reservedCash;
-    const totalCostBasis = portfolio.holdingsValue - portfolio.totalGainLoss;
-    const totalGainLoss = totalCostBasis !== 0 ? liveHoldingsValue - totalCostBasis : 0;
-    const totalGainLossPercent = totalCostBasis !== 0
-        ? (totalGainLoss / totalCostBasis) * 100
-        : 0;
-    const isPositive = totalGainLoss >= 0;
+    // The all-time gain runs to the last close; anything since is shown separately
+    const regularValue = portfolioClose?.value ?? displayPortfolioValue;
+    const holdingsValue = regularValue - portfolio.cashBalance - portfolio.reservedCash;
+    const costBasis = portfolio.holdingsValue - portfolio.totalGainLoss;
+    const movedAfterHours = Math.abs(displayPortfolioValue - regularValue) >= 0.005;
 
     return (
         <div className="container dashboard fade-in">
@@ -400,9 +414,13 @@ export default function Dashboard() {
                     {formatCurrency(displayPortfolioValue)}
                 </h2>
                 {portfolio.holdings.length > 0 && (
-                    <span className={`portfolio-gain ${isPositive ? 'positive' : 'negative'}`}>
-                        {isPositive ? '+' : '-'}{formatCurrency(totalGainLoss)} ({isPositive ? '+' : '-'}{Math.abs(totalGainLossPercent).toFixed(2)}%) All Time
-                    </span>
+                    <>
+                        <PriceChange from={costBasis} to={holdingsValue} label="All Time" />
+                        {movedAfterHours && (
+                            <PriceChange from={regularValue} to={displayPortfolioValue}
+                                label={portfolioClose?.preMarket ? 'Pre-market' : 'After hours'} />
+                        )}
+                    </>
                 )}
             </div>
 

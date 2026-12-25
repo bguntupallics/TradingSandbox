@@ -70,7 +70,7 @@ Individual: `make run-api`, `make run-frontend`, `make run-data`
 - **Weekly (1W):** numeric index x-axis with tick at first point of each trading day
 - **Other periods:** category x-axis with ~6 evenly-spaced ticks via `pickCategoryTicks`, always including today
 - **Half days and holidays:** never assume a 4 PM close; use `PriceService.MarketHours` (API) or `useMarketClose` / `StockDay.hours` (frontend)
-- **After hours:** stock pages measure changes to the official close and show later trades separately (`splitAfterHours`)
+- **After hours:** stock pages measure changes to the official close and show later trades separately (`splitAfterHours`). Portfolios do the same through `/api/trade/portfolio/close`; daily snapshots are valued at official closes
 - **ALL:** portfolio starts the day before the first trade; stocks start at the first trading day (Yahoo, `/full-history`)
 - **Colors:** green (#4caf50) for positive, red (#f44336) for negative, gradient fill
 

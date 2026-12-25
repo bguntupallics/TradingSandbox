@@ -54,13 +54,13 @@ func TestWeekSlots(t *testing.T) {
 func TestDaySlots(t *testing.T) {
 	today := time.Date(2026, time.March, 9, 0, 0, 0, 0, time.UTC)
 	points := []model.PortfolioValuePoint{
-		{RecordedAt: et(6, 15, 0)}, {RecordedAt: et(9, 9, 31)}, {RecordedAt: et(9, 16, 1)}, {RecordedAt: et(9, 16, 30)},
+		{RecordedAt: et(6, 15, 0)}, {RecordedAt: et(9, 9, 31)}, {RecordedAt: et(9, 16, 0)}, {RecordedAt: et(9, 16, 30)},
 	}
 	if slots := daySlots(today, et(9, 8, 0), points, nil); slots != nil {
 		t.Errorf("before the open: got %v, want none", slots)
 	}
-	// The open, 9:31 and the close; not last week's point or the 4:30 PM snapshot
-	if slots := daySlots(today, et(9, 17, 0), points, nil); len(slots) != 3 || !slots[0].Equal(et(9, 9, 30)) {
+	// The open and 9:31; not last week's point, nor those from the close on
+	if slots := daySlots(today, et(9, 17, 0), duringSessions(points, nil), nil); len(slots) != 2 || !slots[0].Equal(et(9, 9, 30)) {
 		t.Errorf("got %v", slots)
 	}
 }
@@ -129,10 +129,30 @@ func TestSlotsFollowMarketHours(t *testing.T) {
 		t.Errorf("week: got %v", slots)
 	}
 	points := []model.PortfolioValuePoint{{RecordedAt: et(4, 12, 0)}, {RecordedAt: et(4, 13, 1)}, {RecordedAt: et(4, 14, 0)}}
-	if slots := daySlots(day(4), et(4, 15, 0), points, hours); len(slots) != 3 {
+	if slots := daySlots(day(4), et(4, 13, 0), duringSessions(points, hours), hours); len(slots) != 2 {
 		t.Errorf("half day: got %v", slots)
 	}
 	if slots := daySlots(day(5), et(5, 15, 0), nil, hours); slots != nil {
 		t.Errorf("holiday: got %v", slots)
+	}
+}
+
+func TestRecordedClose(t *testing.T) {
+	session := dto.MarketHoursDTO{Open: et(4, 9, 30), Close: et(4, 13, 0)}
+	point := func(at time.Time, cash int64) model.PortfolioValuePoint {
+		return model.PortfolioValuePoint{RecordedAt: at, CashBalance: decimal.NewFromInt(cash)}
+	}
+	for name, tt := range map[string]struct {
+		points []model.PortfolioValuePoint
+		want   int64 // 0 for none
+	}{
+		"just after the close": {[]model.PortfolioValuePoint{point(et(4, 12, 59), 1), point(et(4, 13, 0), 2), point(et(4, 13, 1), 3)}, 2},
+		"last one before it":   {[]model.PortfolioValuePoint{point(et(4, 12, 58), 1), point(et(4, 16, 30), 2)}, 1},
+		"none that day":        {[]model.PortfolioValuePoint{point(et(3, 15, 0), 1)}, 0},
+	} {
+		got := recordedClose(tt.points, session)
+		if (got == nil) != (tt.want == 0) || got != nil && (!got.cash.Equal(decimal.NewFromInt(tt.want)) || !got.at.Equal(session.Close)) {
+			t.Errorf("%s: got %+v, want %d", name, got, tt.want)
+		}
 	}
 }

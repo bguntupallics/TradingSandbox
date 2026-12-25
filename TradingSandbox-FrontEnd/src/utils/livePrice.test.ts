@@ -25,6 +25,10 @@ describe('withLiveTrade', () => {
         expect(withLiveTrade(minutes, { price: 1, timestamp: '2026-12-23T21:30:00Z' }, '1D')).toBe(minutes);
     });
 
+    it('does not draw the next morning onto the previous session', () => {
+        expect(withLiveTrade(minutes, { price: 1, timestamp: '2026-12-24T14:31:00Z' }, '1D')).toBe(minutes);
+    });
+
     it('labels a new day on daily charts with the Eastern date', () => {
         const days = [{ ...bar('2026-12-22T05:00:00Z', 100), dateLabel: '12/22' }];
         const result = withLiveTrade(days, { price: 105, timestamp: '2026-12-23T14:31:00Z' }, '1M');

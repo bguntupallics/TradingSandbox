@@ -56,11 +56,11 @@ func (m *MarketStatusDTO) ToResponse() MarketStatusResponse {
 
 // BarDataDTO matches FastAPI's /bars response: {"symbol":..., "bars":{"SYMBOL":[...]}}
 type BarDataDTO struct {
-	Symbol    string                `json:"symbol"`
-	StartDate string                `json:"start_date"`
-	EndDate   string                `json:"end_date"`
-	Timeframe string                `json:"timeframe"`
-	Bars      map[string][]BarDTO   `json:"bars"`
+	Symbol    string              `json:"symbol"`
+	StartDate string              `json:"start_date"`
+	EndDate   string              `json:"end_date"`
+	Timeframe string              `json:"timeframe"`
+	Bars      map[string][]BarDTO `json:"bars"`
 }
 
 // BarDTO is a single bar from the Alpaca response within BarDataDTO.
@@ -85,11 +85,11 @@ type PriceDataDTO struct {
 }
 
 type CompanyInfoDTO struct {
-	Symbol        string  `json:"symbol"`
-	Name          string  `json:"name"`
-	Sector        string  `json:"sector"`
-	Industry      string  `json:"industry"`
-	Description   string  `json:"description"`
+	Symbol        string   `json:"symbol"`
+	Name          string   `json:"name"`
+	Sector        string   `json:"sector"`
+	Industry      string   `json:"industry"`
+	Description   string   `json:"description"`
 	MarketCap     *float64 `json:"marketCap"`
 	PeRatio       *float64 `json:"peRatio"`
 	Eps           *float64 `json:"eps"`
@@ -102,11 +102,11 @@ type CompanyInfoDTO struct {
 
 // companyInfoFastAPI is the internal struct for parsing FastAPI's snake_case response.
 type CompanyInfoFastAPI struct {
-	Symbol        string  `json:"symbol"`
-	Name          string  `json:"name"`
-	Sector        string  `json:"sector"`
-	Industry      string  `json:"industry"`
-	Description   string  `json:"description"`
+	Symbol        string   `json:"symbol"`
+	Name          string   `json:"name"`
+	Sector        string   `json:"sector"`
+	Industry      string   `json:"industry"`
+	Description   string   `json:"description"`
 	MarketCap     *float64 `json:"market_cap"`
 	PeRatio       *float64 `json:"pe_ratio"`
 	Eps           *float64 `json:"eps"`

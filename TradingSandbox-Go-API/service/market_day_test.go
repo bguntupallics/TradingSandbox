@@ -70,3 +70,37 @@ func TestStockDay(t *testing.T) {
 		t.Errorf("got %+v", saturday)
 	}
 }
+
+func TestLatestSession(t *testing.T) {
+	status := http.StatusOK
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(status)
+		// Thursday the 5th closes early and Friday the 6th is a holiday
+		fmt.Fprint(w, `[{"date":"2026-03-04","open":"09:30","close":"16:00"},
+			{"date":"2026-03-05","open":"09:30","close":"13:00"},
+			{"date":"2026-03-09","open":"09:30","close":"16:00"}]`)
+	}))
+	defer server.Close()
+
+	for _, tt := range []struct {
+		now, close time.Time
+		open       bool
+	}{
+		{et(5, 12, 0), et(5, 13, 0), true},
+		{et(5, 13, 0), et(5, 13, 0), false},
+		{et(8, 12, 0), et(5, 13, 0), false}, // Sunday after the holiday
+		{et(9, 9, 0), et(5, 13, 0), false},  // before Monday's open
+		{et(9, 9, 30), et(9, 16, 0), true},
+	} {
+		got, open := NewPriceService(server.URL, "k", nil).LatestSession(context.Background(), tt.now)
+		if !got.Close.Equal(tt.close) || open != tt.open {
+			t.Errorf("%s: got close %s, open %t", tt.now, got.Close, open)
+		}
+	}
+
+	status = http.StatusServiceUnavailable
+	got, _ := NewPriceService(server.URL, "k", nil).LatestSession(context.Background(), et(8, 12, 0))
+	if !got.Close.Equal(et(6, 16, 0)) {
+		t.Errorf("without a calendar: got %s, want Friday at 4 PM", got.Close)
+	}
+}

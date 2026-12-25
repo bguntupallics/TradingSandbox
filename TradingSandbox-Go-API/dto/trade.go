@@ -33,13 +33,21 @@ type PortfolioDTO struct {
 	Holdings            []HoldingDTO    `json:"holdings"`
 }
 
+// PortfolioCloseDTO is a portfolio at the last close, sent while the market is closed.
+type PortfolioCloseDTO struct {
+	Value     decimal.Decimal `json:"value"`
+	PreMarket bool            `json:"preMarket"` // today's session hasn't started yet
+	// Official closing prices of holdings that haven't traded since the close
+	UnchangedPrices map[string]decimal.Decimal `json:"unchangedPrices"`
+}
+
 type HoldingDTO struct {
-	Symbol              string          `json:"symbol"`
-	Quantity            decimal.Decimal `json:"quantity"`
-	AverageCost         decimal.Decimal `json:"averageCost"`
-	CurrentPrice        decimal.Decimal `json:"currentPrice"`
-	MarketValue         decimal.Decimal `json:"marketValue"`
-	TotalGainLoss       decimal.Decimal `json:"totalGainLoss"`
+	Symbol               string          `json:"symbol"`
+	Quantity             decimal.Decimal `json:"quantity"`
+	AverageCost          decimal.Decimal `json:"averageCost"`
+	CurrentPrice         decimal.Decimal `json:"currentPrice"`
+	MarketValue          decimal.Decimal `json:"marketValue"`
+	TotalGainLoss        decimal.Decimal `json:"totalGainLoss"`
 	TotalGainLossPercent decimal.Decimal `json:"totalGainLossPercent"`
 }
 

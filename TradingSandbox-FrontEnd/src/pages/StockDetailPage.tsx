@@ -15,6 +15,7 @@ import {
 import type { PriceData, StockDay, TimePeriod, CompanyInfo } from '../services/api';
 import { regularHoursOnly, splitAfterHours, withLiveTrade, type LiveTrade } from '../utils/livePrice';
 import UnifiedChart from '../components/UnifiedChart';
+import PriceChange from '../components/PriceChange';
 import TradePanel from '../components/TradePanel';
 import { toETMinutes, toETDate, formatMarketTime, MARKET_OPEN, MARKET_CLOSE, pickCategoryTicks, sessionTicks } from '../utils/chartUtils';
 import Skeleton, { SkeletonRow, SkeletonBlock } from '../components/Skeleton';
@@ -35,19 +36,6 @@ const PERIOD_LABELS: Record<Exclude<TimePeriod, '1D' | 'ALL'>, string> = {
     '1Y': 'Past year',
     '5Y': 'Past 5 years',
 };
-
-function PriceChange({ from, to, label }: { from: number; to: number; label: string }) {
-    const change = to - from;
-    const sign = change >= 0 ? '+' : '-';
-    const format = (n: number) =>
-        Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    return (
-        <div className={`portfolio-gain ${change >= 0 ? 'positive' : 'negative'}`}>
-            {sign}${format(change)} ({sign}{format((change / from) * 100)}%){' '}
-            <span className="text-secondary">{label}</span>
-        </div>
-    );
-}
 
 export default function StockDetailPage() {
     const { symbol } = useParams<{ symbol: string }>();

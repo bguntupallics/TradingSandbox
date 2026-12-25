@@ -106,6 +106,17 @@ func (h *TradeHandler) CancelPendingOrder(w http.ResponseWriter, r *http.Request
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// GetPortfolioClose returns the portfolio at the last close, or null while the
+// market is open.
+func (h *TradeHandler) GetPortfolioClose(w http.ResponseWriter, r *http.Request) {
+	result, err := h.snapshotSvc.GetClose(r.Context(), getUsername(r))
+	if err != nil {
+		handleServiceError(w, r, err)
+		return
+	}
+	respondJSON(w, http.StatusOK, result)
+}
+
 func (h *TradeHandler) GetPortfolioHistory(w http.ResponseWriter, r *http.Request) {
 	daysStr := r.URL.Query().Get("days")
 	days := 30

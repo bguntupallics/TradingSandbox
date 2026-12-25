@@ -17,6 +17,9 @@ import (
 // use them; longer periods read the daily snapshots.
 const pointRetention = 10 * 24 * time.Hour
 
+// closeGrace is how long after the close the closing value may be recorded.
+const closeGrace = 5 * time.Minute
+
 // AllTime is the number of days that asks GetHistory for everything.
 const AllTime = 9999
 
@@ -80,42 +83,72 @@ func isWeekend(date time.Time) bool {
 
 // --- Recording ---
 
-// TakeSnapshot stores a user's current value, both as today's daily snapshot and
-// as an intraday point.
+// TakeSnapshot stores a user's value after a trade as an intraday point. If they
+// sold everything it is also the day's final value; otherwise the end-of-day job
+// stores that.
 func (s *SnapshotService) TakeSnapshot(ctx context.Context, user *model.User) error {
 	positions, err := s.snapshotRepo.FindPositions(ctx, user.ID)
 	if err != nil {
 		return err
 	}
 	value, err := s.valueStrict(ctx, positions, map[string]decimal.Decimal{})
-	if err != nil {
-		slog.Warn("portfolio snapshot skipped", "userID", user.ID, "err", err)
-		return err
+	if err == nil {
+		err = s.storePoint(ctx, user.ID, value)
 	}
-	return s.store(ctx, user.ID, value, true)
+	if err == nil && value.holdings.IsZero() {
+		err = s.storeDaily(ctx, user.ID, value)
+	}
+	if err != nil {
+		slog.Warn("portfolio snapshot failed", "userID", user.ID, "err", err)
+	}
+	return err
 }
 
-// SnapshotAllUsersWithHoldings stores the end-of-day value of every portfolio.
+// SnapshotAllUsersWithHoldings stores every portfolio's value at today's official
+// close. Portfolios it can't value are left for FillMissingDays.
 func (s *SnapshotService) SnapshotAllUsersWithHoldings(ctx context.Context) {
-	s.recordAll(ctx, true)
-	if err := s.snapshotRepo.DeletePointsBefore(ctx, time.Now().Add(-pointRetention)); err != nil {
+	now := time.Now()
+	session, open := s.priceSvc.LatestSession(ctx, now)
+	if open || !marketDate(session.Open).Equal(marketDate(now)) {
+		slog.Info("no market session ended today, skipping daily portfolio values")
+	} else {
+		rows, err := s.snapshotRepo.FindAllPositions(ctx)
+		if err != nil {
+			slog.Error("failed to load portfolios", "err", err)
+			return
+		}
+		recordAll(rows, "daily", func(userID int64, positions []model.Position) error {
+			value, _, err := s.closingValue(ctx, positions, session)
+			if err != nil {
+				return err
+			}
+			return s.storeDaily(ctx, userID, value)
+		})
+	}
+	if err := s.snapshotRepo.DeletePointsBefore(ctx, now.Add(-pointRetention)); err != nil {
 		slog.Error("failed to prune intraday portfolio values", "err", err)
 	}
 }
 
 // RecordIntradayValues stores an intraday value for every portfolio.
 func (s *SnapshotService) RecordIntradayValues(ctx context.Context) {
-	s.recordAll(ctx, false)
-}
-
-func (s *SnapshotService) recordAll(ctx context.Context, daily bool) {
 	rows, err := s.snapshotRepo.FindAllPositions(ctx)
 	if err != nil {
 		slog.Error("failed to load portfolios", "err", err)
 		return
 	}
-
 	prices := s.currentPrices(ctx, rows)
+	recordAll(rows, "intraday", func(userID int64, positions []model.Position) error {
+		value, err := s.valueStrict(ctx, positions, prices)
+		if err != nil {
+			return err
+		}
+		return s.storePoint(ctx, userID, value)
+	})
+}
+
+// recordAll calls record once per user, given positions ordered by user.
+func recordAll(rows []model.Position, kind string, record func(int64, []model.Position) error) {
 	recorded, skipped := 0, 0
 	for start := 0; start < len(rows); {
 		end := start + 1
@@ -123,19 +156,15 @@ func (s *SnapshotService) recordAll(ctx context.Context, daily bool) {
 			end++
 		}
 		userID := rows[start].UserID
-		value, err := s.valueStrict(ctx, rows[start:end], prices)
-		if err == nil {
-			err = s.store(ctx, userID, value, daily)
-		}
-		if err != nil {
+		if err := record(userID, rows[start:end]); err != nil {
 			skipped++
-			slog.Error("failed to record portfolio value", "userID", userID, "err", err)
+			slog.Error("failed to record portfolio value", "kind", kind, "userID", userID, "err", err)
 		} else {
 			recorded++
 		}
 		start = end
 	}
-	slog.Info("portfolio values recorded", "users", recorded, "skipped", skipped, "daily", daily)
+	slog.Info("portfolio values recorded", "users", recorded, "skipped", skipped, "kind", kind)
 }
 
 // currentPrices looks up every held symbol at once. Any it can't get are left out
@@ -190,18 +219,15 @@ func (s *SnapshotService) valueStrict(ctx context.Context, positions []model.Pos
 	return value, nil
 }
 
-func (s *SnapshotService) store(ctx context.Context, userID int64, v portfolioValue, daily bool) error {
-	total := v.cash.Add(v.holdings)
-	if err := s.snapshotRepo.InsertPoint(ctx, &model.PortfolioValuePoint{
-		UserID: userID, RecordedAt: v.at, TotalValue: total, CashBalance: v.cash, HoldingsValue: v.holdings,
-	}); err != nil {
-		return err
-	}
-	if !daily {
-		return nil
-	}
+func (s *SnapshotService) storePoint(ctx context.Context, userID int64, v portfolioValue) error {
+	return s.snapshotRepo.InsertPoint(ctx, &model.PortfolioValuePoint{
+		UserID: userID, RecordedAt: v.at, TotalValue: v.cash.Add(v.holdings), CashBalance: v.cash, HoldingsValue: v.holdings,
+	})
+}
+
+func (s *SnapshotService) storeDaily(ctx context.Context, userID int64, v portfolioValue) error {
 	return s.snapshotRepo.Upsert(ctx, &model.PortfolioSnapshot{
-		UserID: userID, SnapshotDate: marketDate(v.at), TotalValue: total, CashBalance: v.cash, HoldingsValue: v.holdings,
+		UserID: userID, SnapshotDate: marketDate(v.at), TotalValue: v.cash.Add(v.holdings), CashBalance: v.cash, HoldingsValue: v.holdings,
 	})
 }
 
@@ -232,8 +258,119 @@ func (s *SnapshotService) liveValue(ctx context.Context, userID int64) (portfoli
 	return value, nil
 }
 
-// GetHistory returns one value per day for the last `days` days, ending with a
-// live value for today. Days without a snapshot carry the previous one forward.
+// closingValue values a portfolio at a finished session's official closing prices.
+// Positions can't change after the close, because orders are queued. It also
+// returns the closing price of each symbol that hasn't traded since.
+func (s *SnapshotService) closingValue(ctx context.Context, positions []model.Position, session dto.MarketHoursDTO) (portfolioValue, map[string]decimal.Decimal, error) {
+	if len(positions) == 0 {
+		return portfolioValue{}, nil, ErrNotFound
+	}
+	value := portfolioValue{at: session.Close, cash: positions[0].CashBalance.Add(positions[0].ReservedCash)}
+	unchanged := map[string]decimal.Decimal{}
+	for _, p := range positions {
+		if p.Symbol == nil {
+			continue
+		}
+		day, err := s.priceSvc.StockDay(ctx, *p.Symbol, marketDate(session.Open))
+		if err != nil {
+			return portfolioValue{}, nil, err
+		}
+		if day.Close == nil {
+			return portfolioValue{}, nil, fmt.Errorf("no official close for %s yet", *p.Symbol)
+		}
+		value.holdings = value.holdings.Add(p.Quantity.Mul(*day.Close))
+
+		if trade, err := s.priceSvc.GetLatestTrade(ctx, *p.Symbol); err == nil {
+			if at, err := time.Parse(time.RFC3339, trade.Timestamp); err == nil && at.After(session.Close) {
+				continue
+			}
+		}
+		unchanged[*p.Symbol] = *day.Close
+	}
+	return value, unchanged, nil
+}
+
+// lastClose returns a user's value at the end of the latest session, or nil while
+// the market is open. Until official closes are out it uses the value recorded as
+// the market closed.
+func (s *SnapshotService) lastClose(ctx context.Context, userID int64) (*portfolioValue, map[string]decimal.Decimal, error) {
+	session, open := s.priceSvc.LatestSession(ctx, time.Now())
+	if open {
+		return nil, nil, nil
+	}
+	positions, err := s.snapshotRepo.FindPositions(ctx, userID)
+	if err != nil {
+		return nil, nil, err
+	}
+	value, unchanged, err := s.closingValue(ctx, positions, session)
+	if err == nil {
+		return &value, unchanged, nil
+	}
+
+	points, pointsErr := s.snapshotRepo.FindPointsSince(ctx, userID, session.Close)
+	if pointsErr != nil {
+		return nil, nil, pointsErr
+	}
+	recorded := recordedClose(points, session)
+	if recorded == nil {
+		slog.Warn("no closing value available", "userID", userID, "err", err)
+	}
+	return recorded, nil, nil
+}
+
+// recordedClose picks the value recorded just after a session's close, or failing
+// that the last one before it.
+func recordedClose(points []model.PortfolioValuePoint, session dto.MarketHoursDTO) *portfolioValue {
+	var best *portfolioValue
+	for _, p := range points {
+		if p.RecordedAt.Before(session.Open) || p.RecordedAt.After(session.Close.Add(closeGrace)) {
+			continue
+		}
+		best = &portfolioValue{at: session.Close, cash: p.CashBalance, holdings: p.HoldingsValue}
+		if !p.RecordedAt.Before(session.Close) {
+			break
+		}
+	}
+	return best
+}
+
+// currentValue is where a user's history ends: their live value while the market is
+// open, otherwise their value at the last close.
+func (s *SnapshotService) currentValue(ctx context.Context, userID int64) (portfolioValue, error) {
+	closed, _, err := s.lastClose(ctx, userID)
+	if err != nil {
+		return portfolioValue{}, err
+	}
+	if closed != nil {
+		return *closed, nil
+	}
+	return s.liveValue(ctx, userID)
+}
+
+// GetClose returns what is needed to separate after-hours moves from a user's
+// portfolio value, or nil while the market is open.
+func (s *SnapshotService) GetClose(ctx context.Context, username string) (*dto.PortfolioCloseDTO, error) {
+	user, err := s.userRepo.FindByUsername(ctx, username)
+	if err != nil || user == nil {
+		return nil, ErrNotFound
+	}
+	value, unchanged, err := s.lastClose(ctx, user.ID)
+	if err != nil || value == nil {
+		return nil, err
+	}
+	result := &dto.PortfolioCloseDTO{Value: value.cash.Add(value.holdings), UnchangedPrices: unchanged}
+
+	now := time.Now()
+	today := marketDate(now)
+	if hours, err := s.priceSvc.MarketHours(ctx, today, today); err == nil {
+		h, ok := hours[today]
+		result.PreMarket = ok && now.Before(h.Open)
+	}
+	return result, nil
+}
+
+// GetHistory returns one value per day for the last `days` days, ending with
+// the current value. Days without a snapshot carry the previous one forward.
 // AllTime starts the day before the user's first trade, showing what they began with.
 func (s *SnapshotService) GetHistory(ctx context.Context, username string, days int) ([]dto.PortfolioSnapshotDTO, error) {
 	user, err := s.userRepo.FindByUsername(ctx, username)
@@ -241,11 +378,11 @@ func (s *SnapshotService) GetHistory(ctx context.Context, username string, days 
 		return nil, ErrNotFound
 	}
 
-	live, err := s.liveValue(ctx, user.ID)
+	current, err := s.currentValue(ctx, user.ID)
 	if err != nil {
 		return nil, err
 	}
-	today := marketDate(live.at)
+	today := marketDate(current.at)
 
 	// History is seeded five years back, so don't draw a flat line before that.
 	start := today.AddDate(0, 0, -days)
@@ -263,7 +400,7 @@ func (s *SnapshotService) GetHistory(ctx context.Context, username string, days 
 		}
 	}
 
-	stored, err := s.dailyValues(ctx, user.ID, start, today)
+	stored, err := s.dailyValues(ctx, user.ID, start, today, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -276,12 +413,12 @@ func (s *SnapshotService) GetHistory(ctx context.Context, username string, days 
 	for _, v := range carryForward(stored, slots) {
 		result = append(result, v.toDTO(v.at.Format("2006-01-02")))
 	}
-	return append(result, live.toDTO(today.Format("2006-01-02"))), nil
+	return append(result, current.toDTO(today.Format("2006-01-02"))), nil
 }
 
 // GetIntradayHistory returns stored values for the 1D (days=1) and 1W (days=7)
-// charts, ending with a live value. 1D is every value recorded today, one a
-// minute, starting from the value carried into the open. 1W is sampled hourly on
+// charts, ending with the current value. 1D is every value recorded in the latest
+// session, one a minute, starting from the value carried into the open. 1W is sampled hourly on
 // trading days.
 func (s *SnapshotService) GetIntradayHistory(ctx context.Context, username string, days int) ([]dto.PortfolioSnapshotDTO, error) {
 	user, err := s.userRepo.FindByUsername(ctx, username)
@@ -289,17 +426,22 @@ func (s *SnapshotService) GetIntradayHistory(ctx context.Context, username strin
 		return nil, ErrNotFound
 	}
 
-	live, err := s.liveValue(ctx, user.ID)
+	current, err := s.currentValue(ctx, user.ID)
 	if err != nil {
 		return nil, err
 	}
-	today := marketDate(live.at)
+	today := marketDate(current.at)
 	start := today
 	if days > 1 {
 		start = today.AddDate(0, 0, -days)
 	}
 
-	daily, err := s.dailyValues(ctx, user.ID, start, today)
+	hours, err := s.priceSvc.MarketHours(ctx, start, today)
+	if err != nil {
+		slog.Warn("market hours unavailable, assuming regular ones", "err", err)
+	}
+
+	daily, err := s.dailyValues(ctx, user.ID, start, today, hours)
 	if err != nil {
 		return nil, err
 	}
@@ -307,29 +449,26 @@ func (s *SnapshotService) GetIntradayHistory(ctx context.Context, username strin
 	if err != nil {
 		return nil, err
 	}
+	points = duringSessions(points, hours) // the daily values cover the closes
 	stored := mergeValues(daily, points)
 
-	hours, err := s.priceSvc.MarketHours(ctx, start, today)
-	if err != nil {
-		slog.Warn("market hours unavailable, assuming regular ones", "err", err)
-	}
 	var slots []time.Time
 	if days > 1 {
-		slots = weekSlots(start, live.at, hours)
+		slots = weekSlots(start, current.at, hours)
 	} else {
-		slots = daySlots(today, live.at, points, hours)
+		slots = daySlots(today, current.at, points, hours)
 	}
 
 	result := make([]dto.PortfolioSnapshotDTO, 0, len(slots)+1)
 	for _, v := range carryForward(stored, slots) {
 		result = append(result, v.toDTO(v.at.In(nyLoc).Format(time.RFC3339)))
 	}
-	return append(result, live.toDTO(live.at.In(nyLoc).Format(time.RFC3339))), nil
+	return append(result, current.toDTO(current.at.In(nyLoc).Format(time.RFC3339))), nil
 }
 
 // dailyValues loads the daily snapshots in [start, today), preceded by the latest
-// earlier one, each timed at that day's 4 PM close.
-func (s *SnapshotService) dailyValues(ctx context.Context, userID int64, start, today time.Time) ([]portfolioValue, error) {
+// earlier one, each timed at that day's close.
+func (s *SnapshotService) dailyValues(ctx context.Context, userID int64, start, today time.Time, hours map[time.Time]dto.MarketHoursDTO) ([]portfolioValue, error) {
 	snaps, err := s.snapshotRepo.FindByUserAfterDate(ctx, userID, start)
 	if err != nil {
 		return nil, err
@@ -347,8 +486,12 @@ func (s *SnapshotService) dailyValues(ctx context.Context, userID int64, start, 
 		if !snap.SnapshotDate.Before(today) {
 			break
 		}
+		at := marketTime(snap.SnapshotDate, 16, 0)
+		if h, ok := hours[marketDateOf(snap.SnapshotDate)]; ok {
+			at = h.Close
+		}
 		values = append(values, portfolioValue{
-			at: marketTime(snap.SnapshotDate, 16, 0), cash: snap.CashBalance, holdings: snap.HoldingsValue,
+			at: at, cash: snap.CashBalance, holdings: snap.HoldingsValue,
 		})
 	}
 	return values, nil
@@ -395,24 +538,35 @@ func sessionOn(date time.Time, hours map[time.Time]dto.MarketHoursDTO) (open, cl
 	return h.Open, h.Close, ok
 }
 
+// duringSessions drops points recorded at or after the close.
+func duringSessions(points []model.PortfolioValuePoint, hours map[time.Time]dto.MarketHoursDTO) []model.PortfolioValuePoint {
+	kept := make([]model.PortfolioValuePoint, 0, len(points))
+	for _, p := range points {
+		if _, closing, ok := sessionOn(marketDate(p.RecordedAt), hours); ok && p.RecordedAt.Before(closing) {
+			kept = append(kept, p)
+		}
+	}
+	return kept
+}
+
 // daySlots returns today's open followed by the time of each value recorded during
 // the session.
 func daySlots(today, now time.Time, points []model.PortfolioValuePoint, hours map[time.Time]dto.MarketHoursDTO) []time.Time {
-	open, closing, ok := sessionOn(today, hours)
+	open, _, ok := sessionOn(today, hours)
 	if !ok || now.Before(open) {
 		return nil
 	}
-	end := closing.Add(5 * time.Minute) // the closing value is recorded just after
 	slots := []time.Time{open}
 	for _, p := range points {
-		if p.RecordedAt.After(open) && p.RecordedAt.Before(end) {
+		if p.RecordedAt.After(open) {
 			slots = append(slots, p.RecordedAt)
 		}
 	}
 	return slots
 }
 
-// weekSlots returns hourly times during each trading day from start to now.
+// weekSlots returns hourly times during each trading day from start until just
+// before now.
 func weekSlots(start, now time.Time, hours map[time.Time]dto.MarketHoursDTO) []time.Time {
 	var slots []time.Time
 	for d := start; !d.After(marketDate(now)); d = d.AddDate(0, 0, 1) {
@@ -425,7 +579,7 @@ func weekSlots(start, now time.Time, hours map[time.Time]dto.MarketHoursDTO) []t
 		}
 		slots = append(slots, closing)
 	}
-	for len(slots) > 0 && slots[len(slots)-1].After(now) {
+	for len(slots) > 0 && !slots[len(slots)-1].Before(now) {
 		slots = slots[:len(slots)-1]
 	}
 	return slots
