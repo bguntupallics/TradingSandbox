@@ -211,8 +211,6 @@ func main() {
 		r.Get("/api/account/balance", accountHandler.GetBalance)
 		r.Get("/api/account/theme", accountHandler.GetTheme)
 		r.Post("/api/account/update", accountHandler.UpdateProfile)
-		r.Post("/api/account/update/balance/credit", accountHandler.CreditBalance)
-		r.Post("/api/account/update/balance/debit", accountHandler.DebitBalance)
 		r.Post("/api/account/change-theme", accountHandler.ChangeTheme)
 		r.Post("/api/account/complete-profile", accountHandler.CompleteProfile)
 		r.Post("/api/account/reset", accountHandler.ResetAccount)

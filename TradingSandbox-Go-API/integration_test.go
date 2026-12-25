@@ -644,6 +644,14 @@ func TestIntegration(t *testing.T) {
 		}
 	})
 
+	// Cash may only change through trades and account resets
+	t.Run("NoDirectBalanceChanges", func(t *testing.T) {
+		for _, path := range []string{"credit", "debit"} {
+			resp := client.post("/api/account/update/balance/"+path, map[string]interface{}{"amount": 1000})
+			requireStatus(t, resp, 404)
+		}
+	})
+
 	// -----------------------------------------------------------------------
 	// 6. Notifications
 	// -----------------------------------------------------------------------

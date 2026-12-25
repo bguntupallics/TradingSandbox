@@ -92,18 +92,6 @@ func (r *UserRepo) Update(ctx context.Context, u *model.User) error {
 	return err
 }
 
-// AdjustBalance adds amount (which may be negative) to a user's cash. It returns
-// false without changing anything if the balance would go below zero.
-func (r *UserRepo) AdjustBalance(ctx context.Context, id int64, amount decimal.Decimal) (bool, error) {
-	res, err := r.db.ExecContext(ctx,
-		`UPDATE users SET cash_balance = cash_balance + $1 WHERE id = $2 AND cash_balance + $1 >= 0`, amount, id)
-	if err != nil {
-		return false, err
-	}
-	n, err := res.RowsAffected()
-	return n > 0, err
-}
-
 // EnsureSessionTable creates the table recording when a user's sessions were ended.
 func (r *UserRepo) EnsureSessionTable(ctx context.Context) error {
 	_, err := r.db.ExecContext(ctx, `

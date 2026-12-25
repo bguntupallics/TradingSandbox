@@ -60,34 +60,6 @@ func (h *AccountHandler) UpdateProfile(w http.ResponseWriter, r *http.Request) {
 	respondJSON(w, http.StatusOK, user)
 }
 
-func (h *AccountHandler) CreditBalance(w http.ResponseWriter, r *http.Request) {
-	var req dto.ChangeBalanceRequest
-	if err := decodeJSON(r, &req); err != nil {
-		respondError(w, http.StatusBadRequest, "Invalid request body")
-		return
-	}
-	user, err := h.userSvc.CreditBalance(r.Context(), getUsername(r), req.Amount)
-	if err != nil {
-		handleServiceError(w, r, err)
-		return
-	}
-	respondJSON(w, http.StatusOK, user)
-}
-
-func (h *AccountHandler) DebitBalance(w http.ResponseWriter, r *http.Request) {
-	var req dto.ChangeBalanceRequest
-	if err := decodeJSON(r, &req); err != nil {
-		respondError(w, http.StatusBadRequest, "Invalid request body")
-		return
-	}
-	user, err := h.userSvc.DebitBalance(r.Context(), getUsername(r), req.Amount)
-	if err != nil {
-		handleServiceError(w, r, err)
-		return
-	}
-	respondJSON(w, http.StatusOK, user)
-}
-
 func (h *AccountHandler) ChangeTheme(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Theme string `json:"theme"`

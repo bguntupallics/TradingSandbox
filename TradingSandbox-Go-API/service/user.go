@@ -161,38 +161,6 @@ func (s *UserService) UpdateProfile(ctx context.Context, username string, req dt
 	return userToDTO(user), nil
 }
 
-func (s *UserService) CreditBalance(ctx context.Context, username string, amount decimal.Decimal) (*dto.UserDTO, error) {
-	if amount.LessThanOrEqual(decimal.Zero) {
-		return nil, fmt.Errorf("%w: amount must be positive", ErrInvalidArgument)
-	}
-	user, err := s.userRepo.FindByUsername(ctx, username)
-	if err != nil || user == nil {
-		return nil, ErrNotFound
-	}
-	if _, err := s.userRepo.AdjustBalance(ctx, user.ID, amount); err != nil {
-		return nil, err
-	}
-	return s.GetUserDTOByUsername(ctx, username)
-}
-
-func (s *UserService) DebitBalance(ctx context.Context, username string, amount decimal.Decimal) (*dto.UserDTO, error) {
-	if amount.LessThanOrEqual(decimal.Zero) {
-		return nil, fmt.Errorf("%w: amount must be positive", ErrInvalidArgument)
-	}
-	user, err := s.userRepo.FindByUsername(ctx, username)
-	if err != nil || user == nil {
-		return nil, ErrNotFound
-	}
-	ok, err := s.userRepo.AdjustBalance(ctx, user.ID, amount.Neg())
-	if err != nil {
-		return nil, err
-	}
-	if !ok {
-		return nil, ErrInsufficientFunds
-	}
-	return s.GetUserDTOByUsername(ctx, username)
-}
-
 func (s *UserService) SetTheme(ctx context.Context, username, theme string) (*dto.UserDTO, error) {
 	if theme != "LIGHT" && theme != "DARK" && theme != "SYSTEM" {
 		return nil, fmt.Errorf("%w: theme must be LIGHT, DARK, or SYSTEM", ErrInvalidArgument)

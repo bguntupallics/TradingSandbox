@@ -23,10 +23,6 @@ type UpdateProfileRequest struct {
 	ThemePreference string `json:"themePreference,omitempty"`
 }
 
-type ChangeBalanceRequest struct {
-	Amount decimal.Decimal `json:"amount"`
-}
-
 type CompleteProfileRequest struct {
 	Username string `json:"username"`
 }
