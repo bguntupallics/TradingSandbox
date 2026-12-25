@@ -259,6 +259,8 @@ func main() {
 		// Search History
 		r.Get("/api/search-history", searchHistoryHandler.GetHistory)
 		r.Post("/api/search-history/{symbol}", searchHistoryHandler.RecordSearch)
+		r.Delete("/api/search-history/{symbol}", searchHistoryHandler.RemoveSearch)
+		r.Delete("/api/search-history", searchHistoryHandler.ClearHistory)
 
 		// Admin
 		r.Route("/api/admin", func(r chi.Router) {

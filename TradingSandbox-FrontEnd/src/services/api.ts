@@ -373,6 +373,14 @@ export async function fetchSearchHistory(): Promise<SearchHistoryItem[]> {
     return fetchApi<SearchHistoryItem[]>('/api/search-history');
 }
 
+export async function removeSearchHistory(symbol: string): Promise<void> {
+    await fetchApi(`/api/search-history/${encodeURIComponent(symbol)}`, { method: 'DELETE' });
+}
+
+export async function clearSearchHistory(): Promise<void> {
+    await fetchApi('/api/search-history', { method: 'DELETE' });
+}
+
 export async function recordSearchHistory(symbol: string): Promise<void> {
     await fetchApi(`/api/search-history/${encodeURIComponent(symbol)}`, { method: 'POST' });
 }

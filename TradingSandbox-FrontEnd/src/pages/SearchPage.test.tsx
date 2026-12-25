@@ -9,13 +9,23 @@ vi.mock('../services/api', async (importOriginal) => ({
     searchStocks: vi.fn(),
     validateStock: vi.fn(),
     fetchSearchHistory: vi.fn(),
+    removeSearchHistory: vi.fn(),
+    clearSearchHistory: vi.fn(),
 }));
 
-import { searchStocks, validateStock, fetchSearchHistory } from '../services/api';
+const mockShowToast = vi.fn();
+vi.mock('../contexts/ToastContext', () => ({ useToast: () => ({ showToast: mockShowToast }) }));
+
+import { searchStocks, validateStock, fetchSearchHistory, removeSearchHistory, clearSearchHistory } from '../services/api';
 
 const mockSearchStocks = vi.mocked(searchStocks);
 const mockValidateStock = vi.mocked(validateStock);
 const mockFetchSearchHistory = vi.mocked(fetchSearchHistory);
+const mockRemoveSearchHistory = vi.mocked(removeSearchHistory);
+const mockClearSearchHistory = vi.mocked(clearSearchHistory);
+
+const searched = (...symbols: string[]) =>
+    symbols.map((symbol, id) => ({ id, symbol, searchedAt: '2025-07-10T14:00:00Z' }));
 
 function StockPageStub() {
     return <div>Stock page: {useParams().symbol}</div>;
@@ -95,5 +105,49 @@ describe('SearchPage', () => {
         renderSearch();
         await userEvent.click(await screen.findByText('MSFT'));
         expect(await screen.findByText('Stock page: MSFT')).toBeInTheDocument();
+    });
+
+    it('removes a recent search without opening it, and older ones move up', async () => {
+        mockFetchSearchHistory.mockResolvedValueOnce(searched('MSFT', 'NVDA')).mockResolvedValue(searched('NVDA', 'TSLA'));
+        mockRemoveSearchHistory.mockResolvedValue(undefined);
+        renderSearch();
+        await userEvent.click(await screen.findByRole('button', { name: 'Remove MSFT from recent searches' }));
+
+        expect(mockRemoveSearchHistory).toHaveBeenCalledWith('MSFT');
+        expect(await screen.findByText('TSLA')).toBeInTheDocument();
+        expect(screen.queryByText('MSFT')).not.toBeInTheDocument();
+        expect(screen.queryByText(/stock page/i)).not.toBeInTheDocument();
+    });
+
+    it('puts a search back if removing it fails', async () => {
+        mockFetchSearchHistory.mockResolvedValue(searched('MSFT'));
+        mockRemoveSearchHistory.mockRejectedValue(new Error('offline'));
+        renderSearch();
+        await userEvent.click(await screen.findByRole('button', { name: /remove MSFT/i }));
+
+        await waitFor(() => expect(mockShowToast).toHaveBeenCalledWith(expect.stringContaining('MSFT'), 'error'));
+        expect(await screen.findByText('MSFT')).toBeInTheDocument();
+    });
+
+    it('clears all recent searches', async () => {
+        mockFetchSearchHistory.mockResolvedValueOnce(searched('MSFT', 'NVDA')).mockResolvedValue([]);
+        mockClearSearchHistory.mockResolvedValue(undefined);
+        renderSearch();
+        await userEvent.click(await screen.findByRole('button', { name: 'Clear all' }));
+
+        expect(mockClearSearchHistory).toHaveBeenCalledOnce();
+        expect(await screen.findByText(/search for a stock symbol/i)).toBeInTheDocument();
+        expect(screen.queryByText('MSFT')).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Clear all' })).not.toBeInTheDocument();
+    });
+
+    it('brings searches back if clearing them fails', async () => {
+        mockFetchSearchHistory.mockResolvedValue(searched('MSFT', 'NVDA'));
+        mockClearSearchHistory.mockRejectedValue(new Error('offline'));
+        renderSearch();
+        await userEvent.click(await screen.findByRole('button', { name: 'Clear all' }));
+
+        await waitFor(() => expect(mockShowToast).toHaveBeenCalledWith(expect.stringMatching(/couldn't clear/i), 'error'));
+        expect(await screen.findByText('NVDA')).toBeInTheDocument();
     });
 });

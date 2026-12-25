@@ -610,6 +610,40 @@ func TestIntegration(t *testing.T) {
 		}
 	})
 
+	t.Run("SearchHistory", func(t *testing.T) {
+		symbols := func() string {
+			resp := client.get("/api/search-history")
+			requireStatus(t, resp, 200)
+			var found []string
+			for _, item := range readJSONArray(t, resp) {
+				found = append(found, item.(map[string]interface{})["symbol"].(string))
+			}
+			return strings.Join(found, ",")
+		}
+
+		requireStatus(t, client.post("/api/search-history/MSFT", nil), 204)
+		requireStatus(t, client.post("/api/search-history/NVDA", nil), 204)
+		if got := symbols(); got != "NVDA,MSFT" {
+			t.Fatalf("history = %s", got)
+		}
+		requireStatus(t, client.delete("/api/search-history/NVDA"), 204)
+		requireStatus(t, client.delete("/api/search-history/NVDA"), 204) // already gone
+		if got := symbols(); got != "MSFT" {
+			t.Errorf("after removing NVDA: %s", got)
+		}
+		requireStatus(t, newTestClient(t).delete("/api/search-history/MSFT"), 401)
+
+		requireStatus(t, client.post("/api/search-history/TSLA", nil), 204)
+		requireStatus(t, newTestClient(t).delete("/api/search-history"), 401)
+		if got := symbols(); got != "TSLA,MSFT" {
+			t.Errorf("before clearing: %s", got)
+		}
+		requireStatus(t, client.delete("/api/search-history"), 204)
+		if got := symbols(); got != "" {
+			t.Errorf("after clearing: %s", got)
+		}
+	})
+
 	// -----------------------------------------------------------------------
 	// 6. Notifications
 	// -----------------------------------------------------------------------

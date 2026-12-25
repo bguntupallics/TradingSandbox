@@ -38,3 +38,25 @@ func (h *SearchHistoryHandler) RecordSearch(w http.ResponseWriter, r *http.Reque
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
+
+func (h *SearchHistoryHandler) RemoveSearch(w http.ResponseWriter, r *http.Request) {
+	symbol := chi.URLParam(r, "symbol")
+	if !validateSymbol(symbol) {
+		respondError(w, http.StatusBadRequest, "Invalid stock symbol: must be 1-5 uppercase letters")
+		return
+	}
+
+	if err := h.searchHistorySvc.RemoveSearch(r.Context(), getUsername(r), symbol); err != nil {
+		handleServiceError(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *SearchHistoryHandler) ClearHistory(w http.ResponseWriter, r *http.Request) {
+	if err := h.searchHistorySvc.ClearSearches(r.Context(), getUsername(r)); err != nil {
+		handleServiceError(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}

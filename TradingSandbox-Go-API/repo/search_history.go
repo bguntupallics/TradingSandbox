@@ -37,6 +37,17 @@ func (r *SearchHistoryRepo) Upsert(ctx context.Context, userID int64, symbol str
 	return err
 }
 
+func (r *SearchHistoryRepo) Delete(ctx context.Context, userID int64, symbol string) error {
+	_, err := r.db.ExecContext(ctx,
+		`DELETE FROM search_history WHERE user_id = $1 AND symbol = $2`, userID, symbol)
+	return err
+}
+
+func (r *SearchHistoryRepo) DeleteAll(ctx context.Context, userID int64) error {
+	_, err := r.db.ExecContext(ctx, `DELETE FROM search_history WHERE user_id = $1`, userID)
+	return err
+}
+
 func (r *SearchHistoryRepo) FindRecentByUser(ctx context.Context, userID int64, limit int) ([]model.SearchHistoryItem, error) {
 	var items []model.SearchHistoryItem
 	err := r.db.SelectContext(ctx, &items,

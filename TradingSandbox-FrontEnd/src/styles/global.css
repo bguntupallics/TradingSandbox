@@ -1323,6 +1323,48 @@ button:disabled {
 }
 
 /*--------------------------------------------------------------
+17b. Recent Searches
+--------------------------------------------------------------*/
+.recent-search-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+}
+.recent-search-clear {
+    padding: 0.4rem 0.75rem;
+    border: none;
+    background: none;
+    color: var(--text-secondary);
+    font-size: 0.85rem;
+}
+.recent-search-clear:hover {
+    background-color: var(--button-hover);
+    color: var(--text-primary);
+}
+.recent-search-right {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.85rem;
+}
+.recent-search-remove {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: none;
+    color: var(--text-secondary);
+}
+.recent-search-remove:hover {
+    background-color: var(--button-hover);
+    color: var(--text-primary);
+}
+
+/*--------------------------------------------------------------
 18. Trade Queued Banner
 --------------------------------------------------------------*/
 .trade-queued {

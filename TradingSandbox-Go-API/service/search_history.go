@@ -32,6 +32,25 @@ func (s *SearchHistoryService) RecordSearch(ctx context.Context, username, symbo
 	return s.searchHistoryRepo.Upsert(ctx, user.ID, symbol)
 }
 
+// RemoveSearch deletes a symbol from a user's history. Removing one that isn't there
+// is not an error.
+func (s *SearchHistoryService) RemoveSearch(ctx context.Context, username, symbol string) error {
+	user, err := s.userRepo.FindByUsername(ctx, username)
+	if err != nil || user == nil {
+		return ErrNotFound
+	}
+	return s.searchHistoryRepo.Delete(ctx, user.ID, symbol)
+}
+
+// ClearSearches deletes a user's whole history, including searches too old to be listed.
+func (s *SearchHistoryService) ClearSearches(ctx context.Context, username string) error {
+	user, err := s.userRepo.FindByUsername(ctx, username)
+	if err != nil || user == nil {
+		return ErrNotFound
+	}
+	return s.searchHistoryRepo.DeleteAll(ctx, user.ID)
+}
+
 func (s *SearchHistoryService) GetRecentSearches(ctx context.Context, username string) ([]SearchHistoryDTO, error) {
 	user, err := s.userRepo.FindByUsername(ctx, username)
 	if err != nil || user == nil {
