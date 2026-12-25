@@ -225,7 +225,8 @@ func main() {
 
 		// Prices
 		r.Get("/api/prices/{symbol}/latest-trade", priceHandler.LatestTrade)
-		r.Get("/api/prices/{symbol}/previous-close", priceHandler.PreviousClose)
+		r.Get("/api/prices/{symbol}/day/{date}", priceHandler.StockDay)
+		r.Get("/api/prices/market-hours/{date}", priceHandler.MarketHours)
 		r.Get("/api/prices/market-status", priceHandler.MarketStatus)
 		r.Get("/api/prices/{symbol}/period/{period}", priceHandler.GetByPeriod)
 		r.Get("/api/prices/search/{query}", priceHandler.SearchStocks)

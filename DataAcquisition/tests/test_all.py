@@ -13,6 +13,7 @@ Covers:
 
 from datetime import datetime
 
+import pandas as pd
 import pytest
 import requests
 from fastapi.testclient import TestClient
@@ -449,6 +450,50 @@ class TestBarsFeed:
         assert client.get(url + "&feed=sip", headers=AUTH_HEADER).status_code == 200
         assert client.get(url + "&feed=nope", headers=AUTH_HEADER).status_code == 422
         assert feeds == ["iex", "sip"]
+
+
+class TestMarketHours:
+    def test_returns_each_trading_day_and_caches(self, monkeypatch):
+        calls = []
+
+        def fake_get(url, params, headers, timeout=None):
+            calls.append(params)
+            return DummyResponse([{"date": "2026-12-24", "open": "09:30", "close": "13:00", "session_close": "1700"}], 200)
+
+        monkeypatch.setattr(services_module.http_session, "get", fake_get)
+        url = "/market-hours?start=2026-12-24&end=2026-12-25"
+        for _ in range(2):
+            resp = client.get(url, headers=AUTH_HEADER)
+            assert resp.json() == [{"date": "2026-12-24", "open": "09:30", "close": "13:00"}]
+        assert calls == [{"start": "2026-12-24", "end": "2026-12-25"}]
+
+
+class TestFullHistory:
+    def _mock_history(self, monkeypatch, days):
+        index = pd.date_range("1999-01-22", periods=days, tz="America/New_York")
+        frame = pd.DataFrame({"Close": [float(i) for i in range(days)]}, index=index)
+
+        class FakeTicker:
+            def __init__(self, symbol):
+                pass
+
+            def history(self, **kwargs):
+                assert kwargs["auto_adjust"] is False  # dividends must not change prices
+                return frame
+
+        monkeypatch.setattr(services_module.yf, "Ticker", FakeTicker)
+
+    def test_long_history_is_thinned_but_keeps_both_ends(self, monkeypatch):
+        self._mock_history(monkeypatch, 7000)
+        points = client.get("/full-history/NVDA", headers=AUTH_HEADER).json()
+        assert len(points) == 500
+        assert points[0] == {"timestamp": "1999-01-22T00:00:00-05:00", "close": 0.0}
+        assert points[-1]["close"] == 6999.0
+
+    @pytest.mark.parametrize("days", [0, 1, 3])
+    def test_short_history(self, monkeypatch, days):
+        self._mock_history(monkeypatch, days)
+        assert len(client.get("/full-history/NEWCO", headers=AUTH_HEADER).json()) == days
 
 
 class TestMarketStatus:

@@ -1,6 +1,10 @@
 package dto
 
-import "github.com/shopspring/decimal"
+import (
+	"time"
+
+	"github.com/shopspring/decimal"
+)
 
 type DailyPriceDTO struct {
 	Symbol       string          `json:"symbol"`
@@ -12,6 +16,19 @@ type TradeResponseDTO struct {
 	Price     float64 `json:"price"`
 	Timestamp string  `json:"timestamp"`
 	Volume    int     `json:"volume"`
+}
+
+// MarketHoursDTO is one trading day's regular hours.
+type MarketHoursDTO struct {
+	Open  time.Time `json:"open"`
+	Close time.Time `json:"close"` // earlier than 4 PM on half days
+}
+
+// StockDayDTO is what a stock's change on a given day is measured against.
+type StockDayDTO struct {
+	PreviousClose *decimal.Decimal `json:"previousClose"`
+	Close         *decimal.Decimal `json:"close"` // official close, once published
+	Hours         *MarketHoursDTO  `json:"hours"` // nil if the market didn't open
 }
 
 // MarketStatusDTO is the internal struct for parsing FastAPI's snake_case response.
@@ -183,4 +200,5 @@ var TimePeriods = map[string]TimePeriod{
 	"6M":  {Label: "6M", Timeframe: "1Day", DaysBack: 180},
 	"1Y":  {Label: "1Y", Timeframe: "1Day", DaysBack: 365},
 	"5Y":  {Label: "5Y", Timeframe: "1Week", DaysBack: 1825},
+	"ALL": {Label: "ALL"}, // from the first trading day; see PriceService.fullHistory
 }

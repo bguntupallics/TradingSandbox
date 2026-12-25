@@ -42,7 +42,7 @@ func TestMarketDateUsesEasternTime(t *testing.T) {
 
 func TestWeekSlots(t *testing.T) {
 	// Fri Mar 6 to Mon Mar 9 at 11:00, spanning a weekend and the DST change.
-	slots := weekSlots(time.Date(2026, time.March, 6, 0, 0, 0, 0, time.UTC), et(9, 11, 0))
+	slots := weekSlots(time.Date(2026, time.March, 6, 0, 0, 0, 0, time.UTC), et(9, 11, 0), nil)
 	if len(slots) != 10 { // 8 on Friday, then 9:30 and 10:30 on Monday
 		t.Fatalf("got %d slots: %v", len(slots), slots)
 	}
@@ -56,11 +56,11 @@ func TestDaySlots(t *testing.T) {
 	points := []model.PortfolioValuePoint{
 		{RecordedAt: et(6, 15, 0)}, {RecordedAt: et(9, 9, 31)}, {RecordedAt: et(9, 16, 1)}, {RecordedAt: et(9, 16, 30)},
 	}
-	if slots := daySlots(today, et(9, 8, 0), points); slots != nil {
+	if slots := daySlots(today, et(9, 8, 0), points, nil); slots != nil {
 		t.Errorf("before the open: got %v, want none", slots)
 	}
 	// The open, 9:31 and the close; not last week's point or the 4:30 PM snapshot
-	if slots := daySlots(today, et(9, 17, 0), points); len(slots) != 3 || !slots[0].Equal(et(9, 9, 30)) {
+	if slots := daySlots(today, et(9, 17, 0), points, nil); len(slots) != 3 || !slots[0].Equal(et(9, 9, 30)) {
 		t.Errorf("got %v", slots)
 	}
 }
@@ -114,5 +114,25 @@ func TestParseTradeRequestRejectsFineQuantities(t *testing.T) {
 		if (err == nil) != ok {
 			t.Errorf("%s: err = %v", qty, err)
 		}
+	}
+}
+
+func TestSlotsFollowMarketHours(t *testing.T) {
+	day := func(d int) time.Time { return time.Date(2026, time.March, d, 0, 0, 0, 0, time.UTC) }
+	// The 4th closes at 1 PM and the 5th is a holiday
+	hours := map[time.Time]dto.MarketHoursDTO{
+		day(4): {Open: et(4, 9, 30), Close: et(4, 13, 0)},
+		day(6): {Open: et(6, 9, 30), Close: et(6, 16, 0)},
+	}
+	slots := weekSlots(day(4), et(6, 9, 45), hours)
+	if len(slots) != 6 || !slots[4].Equal(et(4, 13, 0)) || !slots[5].Equal(et(6, 9, 30)) {
+		t.Errorf("week: got %v", slots)
+	}
+	points := []model.PortfolioValuePoint{{RecordedAt: et(4, 12, 0)}, {RecordedAt: et(4, 13, 1)}, {RecordedAt: et(4, 14, 0)}}
+	if slots := daySlots(day(4), et(4, 15, 0), points, hours); len(slots) != 3 {
+		t.Errorf("half day: got %v", slots)
+	}
+	if slots := daySlots(day(5), et(5, 15, 0), nil, hours); slots != nil {
+		t.Errorf("holiday: got %v", slots)
 	}
 }

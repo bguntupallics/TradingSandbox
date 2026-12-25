@@ -59,7 +59,7 @@ export interface PaginatedResponse<T> {
 }
 
 // Time period types and API function
-export type TimePeriod = '1D' | '1W' | '1M' | '3M' | '6M' | '1Y' | '5Y';
+export type TimePeriod = '1D' | '1W' | '1M' | '3M' | '6M' | '1Y' | '5Y' | 'ALL';
 
 export interface PriceData {
     symbol: string;
@@ -94,12 +94,25 @@ export async function fetchPricesByPeriod(
     return fetchApi<PriceData[]>(`/api/prices/${symbol}/period/${period}`);
 }
 
-/** Official close of the last trading day before a date (YYYY-MM-DD). */
-export async function fetchPreviousClose(symbol: string, before: string): Promise<number> {
-    const { closingPrice } = await fetchApi<{ closingPrice: number }>(
-        `/api/prices/${symbol}/previous-close?before=${before}`
-    );
-    return closingPrice;
+export interface MarketHours {
+    open: string;
+    close: string; // earlier than 4 PM on half days
+}
+
+/** What a stock's change on a given day is measured against. */
+export interface StockDay {
+    previousClose: number | null;
+    close: number | null; // official close, once published
+    hours: MarketHours | null; // null if the market didn't open
+}
+
+export async function fetchStockDay(symbol: string, date: string): Promise<StockDay> {
+    return fetchApi<StockDay>(`/api/prices/${symbol}/day/${date}`);
+}
+
+/** Regular hours on a date (YYYY-MM-DD), or null if the market doesn't open. */
+export async function fetchMarketHours(date: string): Promise<MarketHours | null> {
+    return fetchApi<MarketHours | null>(`/api/prices/market-hours/${date}`);
 }
 
 export async function searchStocks(

@@ -51,3 +51,10 @@ export function pickCategoryTicks(
     }
     return ticks;
 }
+
+// Axis ticks every `step` minutes from `first` to the close
+export function sessionTicks(close: number, step: number, first: number = MARKET_OPEN): number[] {
+    const ticks: number[] = [];
+    for (let t = first; t <= close; t += step) ticks.push(t);
+    return ticks;
+}

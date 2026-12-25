@@ -45,6 +45,8 @@ client = StockHistoricalDataClient(api_key=KEY, secret_key=SECRET)
 latest_trade_cache = TTLCache(maxsize=200, ttl=5)
 market_status_cache = TTLCache(maxsize=1, ttl=30)
 company_info_cache = TTLCache(maxsize=200, ttl=3600)
+calendar_cache = TTLCache(maxsize=50, ttl=6 * 3600)
+full_history_cache = TTLCache(maxsize=100, ttl=6 * 3600)
 
 # ─── Asset list cache (loaded once, refreshed hourly) ────────────────────────
 
@@ -103,6 +105,24 @@ def fetch_yf_info(symbol: str) -> dict:
     """Fetch yfinance info in a thread with timeout."""
     ticker = yf.Ticker(symbol)
     return ticker.info
+
+
+def fetch_full_history(symbol: str, max_points: int = 500) -> list[dict]:
+    """Daily closes since the first trading day, adjusted for splits, oldest first.
+
+    Evenly thinned to about max_points, always keeping the first and last day.
+    """
+    closes = yf.Ticker(symbol).history(period="max", interval="1d", auto_adjust=False)
+    if closes.empty:
+        return []
+    closes = closes["Close"].dropna()
+    last = len(closes) - 1
+    count = min(len(closes), max_points)
+    picked = sorted({round(i * last / max(count - 1, 1)) for i in range(count)})
+    return [
+        {"timestamp": closes.index[i].isoformat(), "close": float(closes.iloc[i])}
+        for i in picked
+    ]
 
 
 def fetch_splits(symbol: str, cutoff_date: datetime) -> tuple[str, list[dict]]:

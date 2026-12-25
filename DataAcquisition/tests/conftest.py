@@ -28,5 +28,7 @@ def _clear_caches():
     svc.latest_trade_cache.clear()
     svc.market_status_cache.clear()
     svc.company_info_cache.clear()
+    svc.calendar_cache.clear()
+    svc.full_history_cache.clear()
     svc._cached_assets = []
     svc._asset_cache_time = 0

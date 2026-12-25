@@ -2,6 +2,7 @@ package repo
 
 import (
 	"context"
+	"time"
 
 	"github.com/jmoiron/sqlx"
 	"github.com/shopspring/decimal"
@@ -31,6 +32,13 @@ func (r *TradeRepo) FindByUserPaginated(ctx context.Context, userID int64, offse
 		`SELECT * FROM trades WHERE user_id = $1 ORDER BY executed_at DESC LIMIT $2 OFFSET $3`,
 		userID, limit, offset)
 	return trades, err
+}
+
+// FirstTradeTime returns when a user first traded, or nil if they never have.
+func (r *TradeRepo) FirstTradeTime(ctx context.Context, userID int64) (*time.Time, error) {
+	var first *time.Time
+	err := r.db.GetContext(ctx, &first, `SELECT MIN(executed_at) FROM trades WHERE user_id = $1`, userID)
+	return first, err
 }
 
 func (r *TradeRepo) CountByUser(ctx context.Context, userID int64) (int, error) {

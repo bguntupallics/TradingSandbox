@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"log/slog"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -54,28 +55,45 @@ func (h *PriceHandler) GetOne(w http.ResponseWriter, r *http.Request) {
 	respondJSON(w, http.StatusOK, result)
 }
 
-// PreviousClose returns the last official close before ?before=YYYY-MM-DD.
-func (h *PriceHandler) PreviousClose(w http.ResponseWriter, r *http.Request) {
+// StockDay returns the official closes used to measure a stock's change on a date.
+func (h *PriceHandler) StockDay(w http.ResponseWriter, r *http.Request) {
 	symbol := chi.URLParam(r, "symbol")
 	if !validateSymbol(symbol) {
 		respondError(w, http.StatusBadRequest, "Invalid stock symbol: must be 1-5 uppercase letters")
 		return
 	}
-	before, err := time.Parse("2006-01-02", r.URL.Query().Get("before"))
+	date, err := time.Parse("2006-01-02", chi.URLParam(r, "date"))
 	if err != nil {
 		respondError(w, http.StatusBadRequest, "Invalid date format")
 		return
 	}
-	result, err := h.priceSvc.PreviousClose(r.Context(), symbol, before)
+	result, err := h.priceSvc.StockDay(r.Context(), symbol, date)
 	if err != nil {
-		respondError(w, http.StatusServiceUnavailable, "Failed to fetch previous close")
-		return
-	}
-	if result == nil {
-		respondError(w, http.StatusNotFound, "No previous close")
+		slog.Warn("failed to load stock day", "symbol", symbol, "err", err)
+		respondError(w, http.StatusServiceUnavailable, "Failed to fetch closing prices")
 		return
 	}
 	respondJSON(w, http.StatusOK, result)
+}
+
+// MarketHours returns a date's regular hours, or null if the market is closed.
+func (h *PriceHandler) MarketHours(w http.ResponseWriter, r *http.Request) {
+	date, err := time.Parse("2006-01-02", chi.URLParam(r, "date"))
+	if err != nil {
+		respondError(w, http.StatusBadRequest, "Invalid date format")
+		return
+	}
+	hours, err := h.priceSvc.MarketHours(r.Context(), date, date)
+	if err != nil {
+		slog.Warn("failed to load market hours", "err", err)
+		respondError(w, http.StatusServiceUnavailable, "Failed to fetch market hours")
+		return
+	}
+	if day, ok := hours[date]; ok {
+		respondJSON(w, http.StatusOK, day)
+		return
+	}
+	respondJSON(w, http.StatusOK, nil)
 }
 
 func (h *PriceHandler) LastWeek(w http.ResponseWriter, r *http.Request) {

@@ -17,6 +17,9 @@ import (
 // use them; longer periods read the daily snapshots.
 const pointRetention = 10 * 24 * time.Hour
 
+// AllTime is the number of days that asks GetHistory for everything.
+const AllTime = 9999
+
 // SnapshotService stores portfolio values as they happen and serves them back as
 // history. Past values always come from storage: recomputing them from current
 // holdings would show what today's portfolio used to be worth, not what the
@@ -231,6 +234,7 @@ func (s *SnapshotService) liveValue(ctx context.Context, userID int64) (portfoli
 
 // GetHistory returns one value per day for the last `days` days, ending with a
 // live value for today. Days without a snapshot carry the previous one forward.
+// AllTime starts the day before the user's first trade, showing what they began with.
 func (s *SnapshotService) GetHistory(ctx context.Context, username string, days int) ([]dto.PortfolioSnapshotDTO, error) {
 	user, err := s.userRepo.FindByUsername(ctx, username)
 	if err != nil || user == nil {
@@ -245,8 +249,18 @@ func (s *SnapshotService) GetHistory(ctx context.Context, username string, days 
 
 	// History is seeded five years back, so don't draw a flat line before that.
 	start := today.AddDate(0, 0, -days)
-	if earliest := today.AddDate(-5, 0, 0); days <= 0 || start.Before(earliest) {
+	if earliest := today.AddDate(-5, 0, 0); start.Before(earliest) {
 		start = earliest
+	}
+	if days >= AllTime {
+		start = today.AddDate(0, 0, -30) // nothing bought yet: a short flat line
+		first, err := s.tradeRepo.FirstTradeTime(ctx, user.ID)
+		if err != nil {
+			return nil, err
+		}
+		if first != nil {
+			start = marketDate(*first).AddDate(0, 0, -1)
+		}
 	}
 
 	stored, err := s.dailyValues(ctx, user.ID, start, today)
@@ -268,7 +282,7 @@ func (s *SnapshotService) GetHistory(ctx context.Context, username string, days 
 // GetIntradayHistory returns stored values for the 1D (days=1) and 1W (days=7)
 // charts, ending with a live value. 1D is every value recorded today, one a
 // minute, starting from the value carried into the open. 1W is sampled hourly on
-// weekdays.
+// trading days.
 func (s *SnapshotService) GetIntradayHistory(ctx context.Context, username string, days int) ([]dto.PortfolioSnapshotDTO, error) {
 	user, err := s.userRepo.FindByUsername(ctx, username)
 	if err != nil || user == nil {
@@ -295,11 +309,15 @@ func (s *SnapshotService) GetIntradayHistory(ctx context.Context, username strin
 	}
 	stored := mergeValues(daily, points)
 
+	hours, err := s.priceSvc.MarketHours(ctx, start, today)
+	if err != nil {
+		slog.Warn("market hours unavailable, assuming regular ones", "err", err)
+	}
 	var slots []time.Time
 	if days > 1 {
-		slots = weekSlots(start, live.at)
+		slots = weekSlots(start, live.at, hours)
 	} else {
-		slots = daySlots(today, live.at, points)
+		slots = daySlots(today, live.at, points, hours)
 	}
 
 	result := make([]dto.PortfolioSnapshotDTO, 0, len(slots)+1)
@@ -367,13 +385,24 @@ func carryForward(stored []portfolioValue, slots []time.Time) []portfolioValue {
 	return result
 }
 
+// sessionOn returns when the market opens and closes on a date, or false if it
+// doesn't open. Without a calendar it assumes 9:30 to 4:00 on weekdays.
+func sessionOn(date time.Time, hours map[time.Time]dto.MarketHoursDTO) (open, closing time.Time, ok bool) {
+	if hours == nil {
+		return marketTime(date, 9, 30), marketTime(date, 16, 0), !isWeekend(date)
+	}
+	h, ok := hours[date]
+	return h.Open, h.Close, ok
+}
+
 // daySlots returns today's open followed by the time of each value recorded during
 // the session.
-func daySlots(today, now time.Time, points []model.PortfolioValuePoint) []time.Time {
-	open, end := marketTime(today, 9, 30), marketTime(today, 16, 5) // allows for the closing value
-	if now.Before(open) {
+func daySlots(today, now time.Time, points []model.PortfolioValuePoint, hours map[time.Time]dto.MarketHoursDTO) []time.Time {
+	open, closing, ok := sessionOn(today, hours)
+	if !ok || now.Before(open) {
 		return nil
 	}
+	end := closing.Add(5 * time.Minute) // the closing value is recorded just after
 	slots := []time.Time{open}
 	for _, p := range points {
 		if p.RecordedAt.After(open) && p.RecordedAt.Before(end) {
@@ -383,17 +412,18 @@ func daySlots(today, now time.Time, points []model.PortfolioValuePoint) []time.T
 	return slots
 }
 
-// weekSlots returns hourly market-hours times for each weekday from start to now.
-func weekSlots(start, now time.Time) []time.Time {
+// weekSlots returns hourly times during each trading day from start to now.
+func weekSlots(start, now time.Time, hours map[time.Time]dto.MarketHoursDTO) []time.Time {
 	var slots []time.Time
 	for d := start; !d.After(marketDate(now)); d = d.AddDate(0, 0, 1) {
-		if isWeekend(d) {
+		open, closing, ok := sessionOn(d, hours)
+		if !ok {
 			continue
 		}
-		for hour := 9; hour <= 15; hour++ {
-			slots = append(slots, marketTime(d, hour, 30))
+		for t := open; t.Before(closing); t = t.Add(time.Hour) {
+			slots = append(slots, t)
 		}
-		slots = append(slots, marketTime(d, 16, 0))
+		slots = append(slots, closing)
 	}
 	for len(slots) > 0 && slots[len(slots)-1].After(now) {
 		slots = slots[:len(slots)-1]

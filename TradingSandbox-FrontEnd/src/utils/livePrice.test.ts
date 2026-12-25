@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { withLiveTrade } from './livePrice';
+import { regularHoursOnly, splitAfterHours, withLiveTrade } from './livePrice';
 
 const bar = (timestamp: string, closingPrice: number) => ({
     symbol: 'AAPL', timestamp, dateLabel: '12/23', closingPrice,
@@ -35,5 +35,44 @@ describe('withLiveTrade', () => {
 
     it('leaves an empty chart empty', () => {
         expect(withLiveTrade([], { price: 1, timestamp: '2026-12-23T18:00:00Z' }, '1D')).toEqual([]);
+    });
+});
+
+describe('after hours on a half day', () => {
+    const day = {
+        previousClose: 140.81,
+        close: 141.83 as number | null,
+        hours: { open: '2026-12-24T09:30:00-05:00', close: '2026-12-24T13:00:00-05:00' },
+    };
+    const during = { price: 142, timestamp: '2026-12-24T17:00:00Z' };
+    const after = { price: 141.06, timestamp: '2026-12-24T19:00:00Z' };
+
+    it('does nothing during the session', () => {
+        expect(splitAfterHours(during, { ...day, close: null }, 1)).toEqual({ regular: during, afterHours: null });
+    });
+
+    it('uses the official close, with later trades as after hours', () => {
+        expect(splitAfterHours(after, day, 1)).toEqual({
+            regular: { price: 141.83, timestamp: day.hours.close }, afterHours: 141.06,
+        });
+        expect(splitAfterHours(during, day, 1)).toEqual({
+            regular: { price: 141.83, timestamp: during.timestamp }, afterHours: null,
+        });
+    });
+
+    it('falls back to the last bar until the official close is out', () => {
+        expect(splitAfterHours(after, { ...day, close: null }, 141.8).regular.price).toBe(141.8);
+    });
+
+    it('drops bars outside regular hours, closing early only on the half day', () => {
+        const bars = [
+            bar('2026-12-23T20:00:00Z', 1), // 3 PM the day before
+            bar('2026-12-24T13:00:00Z', 2), // 8 AM
+            bar('2026-12-24T14:30:00Z', 3), // 9:30 AM
+            bar('2026-12-24T17:59:00Z', 4), // 12:59 PM
+            bar('2026-12-24T18:00:00Z', 5), // 1 PM
+        ];
+        expect(prices(regularHoursOnly(bars, '1D', day))).toEqual([1, 3, 4]);
+        expect(regularHoursOnly(bars, '1M', day)).toBe(bars);
     });
 });

@@ -3,7 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { Star } from 'lucide-react';
 import {
     fetchPricesByPeriod,
-    fetchPreviousClose,
+    fetchStockDay,
     fetchCompanyInfo,
     fetchApi,
     addToWatchlist,
@@ -12,11 +12,11 @@ import {
     getErrorMessage,
     recordSearchHistory,
 } from '../services/api';
-import type { PriceData, TimePeriod, CompanyInfo } from '../services/api';
-import { withLiveTrade, type LiveTrade } from '../utils/livePrice';
+import type { PriceData, StockDay, TimePeriod, CompanyInfo } from '../services/api';
+import { regularHoursOnly, splitAfterHours, withLiveTrade, type LiveTrade } from '../utils/livePrice';
 import UnifiedChart from '../components/UnifiedChart';
 import TradePanel from '../components/TradePanel';
-import { toETMinutes, toETDate, formatMarketTime, MARKET_OPEN, MARKET_CLOSE, pickCategoryTicks } from '../utils/chartUtils';
+import { toETMinutes, toETDate, formatMarketTime, MARKET_OPEN, MARKET_CLOSE, pickCategoryTicks, sessionTicks } from '../utils/chartUtils';
 import Skeleton, { SkeletonRow, SkeletonBlock } from '../components/Skeleton';
 import { useLivePrice } from '../hooks/useLivePrice';
 
@@ -26,6 +26,28 @@ const formatLargeNumber = (num: number): string => {
     if (num >= 1_000_000) return `$${(num / 1_000_000).toFixed(2)}M`;
     return `$${num.toLocaleString()}`;
 };
+
+const PERIOD_LABELS: Record<Exclude<TimePeriod, '1D' | 'ALL'>, string> = {
+    '1W': 'Past week',
+    '1M': 'Past month',
+    '3M': 'Past 3 months',
+    '6M': 'Past 6 months',
+    '1Y': 'Past year',
+    '5Y': 'Past 5 years',
+};
+
+function PriceChange({ from, to, label }: { from: number; to: number; label: string }) {
+    const change = to - from;
+    const sign = change >= 0 ? '+' : '-';
+    const format = (n: number) =>
+        Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    return (
+        <div className={`portfolio-gain ${change >= 0 ? 'positive' : 'negative'}`}>
+            {sign}${format(change)} ({sign}{format((change / from) * 100)}%){' '}
+            <span className="text-secondary">{label}</span>
+        </div>
+    );
+}
 
 export default function StockDetailPage() {
     const { symbol } = useParams<{ symbol: string }>();
@@ -54,18 +76,33 @@ export default function StockDetailPage() {
         }
     }, [livePrice, liveTimestamp]);
 
-    // Close before the day of the latest trade. On a weekend that trade is Friday's,
-    // so the page keeps showing Friday's change.
-    const [previousClose, setPreviousClose] = useState<number | null>(null);
+    // Closing prices and hours for the day of the latest trade. On a weekend that trade
+    // is Friday's, so the page keeps showing Friday's change.
+    const [stockDay, setStockDay] = useState<StockDay | null>(null);
     const tradeDate = !loading && latestTrade ? toETDate(latestTrade.timestamp) : null;
     useEffect(() => {
-        setPreviousClose(null);
+        setStockDay(null);
         if (!upperSymbol || !tradeDate) return;
         let current = true;
-        fetchPreviousClose(upperSymbol, tradeDate)
-            .then((close) => { if (current) setPreviousClose(close); })
-            .catch(() => {});
-        return () => { current = false; };
+        const load = () => {
+            fetchStockDay(upperSymbol, tradeDate)
+                .then((day) => {
+                    if (!current) return;
+                    setStockDay(day);
+                    // The official close comes out about 20 minutes after the bell
+                    if (day.hours && day.close === null) {
+                        const wait = new Date(day.hours.close).getTime() + 21 * 60_000 - Date.now();
+                        timer = setTimeout(load, Math.max(wait, 60_000));
+                    }
+                })
+                .catch(() => {});
+        };
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        load();
+        return () => {
+            current = false;
+            clearTimeout(timer);
+        };
     }, [upperSymbol, tradeDate]);
 
     // Initial data fetch
@@ -162,20 +199,24 @@ export default function StockDetailPage() {
         }
     };
 
-    const chartData = useMemo(() => {
-        // 1D shows regular hours only
-        const bars = selectedPeriod === '1D'
-            ? priceData.filter(d => {
-                const minutes = toETMinutes(d.timestamp);
-                return minutes >= MARKET_OPEN && minutes <= MARKET_CLOSE;
-            })
-            : priceData;
-        return withLiveTrade(bars, latestTrade, selectedPeriod);
-    }, [priceData, latestTrade, selectedPeriod]);
+    const bars = useMemo(
+        () => regularHoursOnly(priceData, selectedPeriod, stockDay),
+        [priceData, selectedPeriod, stockDay],
+    );
+    const split = useMemo(() => {
+        if (!latestTrade) return null;
+        const lastBar = selectedPeriod === '1D' ? bars[bars.length - 1]?.closingPrice ?? null : null;
+        return splitAfterHours(latestTrade, stockDay, lastBar);
+    }, [latestTrade, stockDay, bars, selectedPeriod]);
+    const chartData = useMemo(
+        () => withLiveTrade(bars, split?.regular ?? null, selectedPeriod),
+        [bars, split, selectedPeriod],
+    );
 
     // What the change is measured from: the previous close on 1D, otherwise the
     // start of the period. Null while unknown.
-    const basePrice = selectedPeriod === '1D' ? previousClose : priceData[0]?.closingPrice ?? null;
+    const basePrice = selectedPeriod === '1D' ? stockDay?.previousClose ?? null : bars[0]?.closingPrice ?? null;
+    const closeMinutes = stockDay?.hours ? toETMinutes(stockDay.hours.close) : MARKET_CLOSE;
 
     // Transform chartData → { x, y }[]
     const isIntraday = selectedPeriod === '1D';
@@ -190,19 +231,25 @@ export default function StockDetailPage() {
         if (isIntraday) {
             return {
                 type: 'number' as const,
-                domain: [MARKET_OPEN, MARKET_CLOSE] as [number, number],
-                ticks: [600, 720, 840, 960],
+                domain: [MARKET_OPEN, closeMinutes] as [number, number],
+                ticks: sessionTicks(closeMinutes, closeMinutes < MARKET_CLOSE ? 60 : 120, 600),
                 tickFormatter: formatMarketTime,
                 interval: 0 as number,
                 allowDataOverflow: true,
             };
         }
+        // 5Y and ALL are labelled "Dec 12, 1980"; shorten that to a year, or a month if it's recent
+        const years = Number(String(chartPoints[chartPoints.length - 1]?.x).slice(-4)) -
+            Number(String(chartPoints[0]?.x).slice(-4));
         return {
             type: 'category' as const,
             ticks: pickCategoryTicks(chartPoints) as (number | string)[],
+            tickFormatter: selectedPeriod === '5Y' || selectedPeriod === 'ALL'
+                ? (label: string) => years > 5 ? label.slice(-4) : `${label.slice(0, 3)} ${label.slice(-4)}`
+                : undefined,
             interval: 0 as number,
         };
-    }, [isIntraday, chartPoints]);
+    }, [isIntraday, chartPoints, closeMinutes, selectedPeriod]);
 
     const chartYAxisConfig = useMemo(() => {
         const prices = chartData.map(d => d.closingPrice);
@@ -213,7 +260,7 @@ export default function StockDetailPage() {
         const pricePadding = (range * 0.05) || 1;
         return {
             domain: [
-                Math.floor((minPrice - pricePadding) * 100) / 100,
+                Math.max(0, Math.floor((minPrice - pricePadding) * 100) / 100),
                 Math.ceil((maxPrice + pricePadding) * 100) / 100,
             ] as [number, number],
             tickFormatter: (price: number) => `$${price.toFixed(2)}`,
@@ -229,7 +276,7 @@ export default function StockDetailPage() {
             : (label: string | number) => `${label}`,
     }), [isIntraday]);
 
-    const priceChange = latestPrice !== null && basePrice !== null ? latestPrice - basePrice : 0;
+    const priceChange = split && basePrice !== null ? split.regular.price - basePrice : 0;
     const chartIsPositive = priceChange >= 0;
 
     const handleTradeComplete = () => {
@@ -269,8 +316,16 @@ export default function StockDetailPage() {
         );
     }
 
-    const isPositive = priceChange >= 0;
-    const percentChange = basePrice ? (priceChange / basePrice) * 100 : 0;
+    const periodLabel = () => {
+        if (selectedPeriod === 'ALL') return `Since ${bars[0].dateLabel}`;
+        if (selectedPeriod !== '1D') return PERIOD_LABELS[selectedPeriod];
+        if (!split || !tradeDate) return '';
+        if (stockDay?.hours && new Date(split.regular.timestamp) < new Date(stockDay.hours.open)) return 'Pre-market';
+        if (tradeDate === toETDate(new Date().toISOString())) return 'Today';
+        return new Date(split.regular.timestamp).toLocaleDateString('en-US', {
+            timeZone: 'America/New_York', weekday: 'short', month: 'short', day: 'numeric',
+        });
+    };
 
     return (
         <div className="container dashboard fade-in">
@@ -339,22 +394,23 @@ export default function StockDetailPage() {
                         className="portfolio-value"
                         style={{ marginBottom: '0.25rem' }}
                     >
-                        ${latestPrice.toFixed(2)}
+                        ${(split?.afterHours ?? split?.regular.price ?? latestPrice).toFixed(2)}
                     </h2>
-                    <span
-                        className={`portfolio-gain ${isPositive ? 'positive' : 'negative'}`}
-                    >
-                        {basePrice === null
-                            ? '\u00a0'
-                            : `${isPositive ? '+' : '-'}$${Math.abs(priceChange).toFixed(2)} (${isPositive ? '+' : ''}${percentChange.toFixed(2)}%)`}
-                    </span>
+                    {split && basePrice ? (
+                        <PriceChange from={basePrice} to={split.regular.price} label={periodLabel()} />
+                    ) : (
+                        <span className="portfolio-gain">{'\u00a0'}</span>
+                    )}
+                    {split && split.afterHours !== null && (
+                        <PriceChange from={split.regular.price} to={split.afterHours} label="After hours" />
+                    )}
                 </div>
             )}
 
             {/* Chart */}
             <UnifiedChart
                 data={chartPoints}
-                periods={['1D', '1W', '1M', '3M', '6M', '1Y', '5Y']}
+                periods={['1D', '1W', '1M', '3M', '6M', '1Y', '5Y', 'ALL']}
                 selectedPeriod={selectedPeriod}
                 onPeriodChange={(p) => setSelectedPeriod(p as TimePeriod)}
                 loading={chartLoading}

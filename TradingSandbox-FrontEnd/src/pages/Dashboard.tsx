@@ -20,8 +20,9 @@ import { useNavigate } from 'react-router-dom';
 import { Star, X } from 'lucide-react';
 import { useToast } from '../contexts/ToastContext';
 import { useLivePrices } from '../hooks/useLivePrice';
+import { useMarketClose } from '../hooks/useMarketClose';
 import UnifiedChart from '../components/UnifiedChart';
-import { toETMinutes, formatMarketTime, MARKET_OPEN, MARKET_CLOSE, pickCategoryTicks } from '../utils/chartUtils';
+import { toETMinutes, formatMarketTime, MARKET_OPEN, pickCategoryTicks, sessionTicks } from '../utils/chartUtils';
 type HistoryPeriod = '1D' | '1W' | '1M' | '3M' | '6M' | '1Y' | '5Y' | 'ALL';
 
 const HISTORY_DAYS: Record<HistoryPeriod, number> = {
@@ -43,9 +44,6 @@ const formatDate = (dateStr: string) => {
     return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 };
 
-const MARKET_TICKS = [570, 600, 630, 660, 690, 720, 750, 780, 810, 840, 870, 900, 930, 960];
-
-
 
 export default function Dashboard() {
     const [portfolio, setPortfolio] = useState<PortfolioData | null>(null);
@@ -55,6 +53,7 @@ export default function Dashboard() {
     const [historyPeriod, setHistoryPeriod] = useState<HistoryPeriod>('1D');
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
+    const marketClose = useMarketClose();
     const navigate = useNavigate();
     const { showToast } = useToast();
 
@@ -180,7 +179,7 @@ export default function Dashboard() {
             if (isIntraday) {
                 return [
                     { x: MARKET_OPEN as string | number, y: totalValue },
-                    { x: MARKET_CLOSE as string | number, y: totalValue },
+                    { x: marketClose as string | number, y: totalValue },
                 ];
             }
             return [
@@ -197,7 +196,7 @@ export default function Dashboard() {
 
             // Append/update a live point from WebSocket prices
             if (livePortfolioValue !== null) {
-                const nowMinutes = Math.min(toETMinutes(new Date().toISOString()), MARKET_CLOSE);
+                const nowMinutes = Math.min(toETMinutes(new Date().toISOString()), marketClose);
                 const lastPoint = data[data.length - 1];
                 if (lastPoint && lastPoint.x === nowMinutes) {
                     lastPoint.y = livePortfolioValue;
@@ -223,10 +222,11 @@ export default function Dashboard() {
         }
 
         return portfolioHistory.map((s, i) => ({
-            x: new Date(s.date).toLocaleDateString('en-US', dateOpts) as string | number,
+            // Daily dates have no time, so they parse as midnight UTC
+            x: new Date(s.date).toLocaleDateString('en-US', { ...dateOpts, timeZone: 'UTC' }) as string | number,
             y: valueAt(s, i),
         }));
-    }, [portfolioHistory, historyPeriod, livePortfolioValue, portfolio, isIntraday, isWeekly, spansYears, dateOpts]);
+    }, [portfolioHistory, historyPeriod, livePortfolioValue, portfolio, isIntraday, isWeekly, spansYears, dateOpts, marketClose]);
 
     const chartPositive = chartData.length >= 2
         ? chartData[chartData.length - 1].y >= chartData[0].y
@@ -287,8 +287,8 @@ export default function Dashboard() {
         if (isIntraday) {
             return {
                 type: 'number' as const,
-                domain: [MARKET_OPEN, MARKET_CLOSE] as [number, number],
-                ticks: MARKET_TICKS as (number | string)[],
+                domain: [MARKET_OPEN, marketClose] as [number, number],
+                ticks: sessionTicks(marketClose, 30) as (number | string)[],
                 tickFormatter: formatMarketTime,
                 interval: 'preserveStartEnd' as const,
                 allowDataOverflow: true,
@@ -313,7 +313,7 @@ export default function Dashboard() {
                 interval: 0 as number,
             };
         }
-    }, [isIntraday, chartData, weeklyTickConfig]);
+    }, [isIntraday, chartData, weeklyTickConfig, marketClose]);
 
     const dashboardYAxisConfig = useMemo(() => {
         const { min, max, range } = yAxisRange;

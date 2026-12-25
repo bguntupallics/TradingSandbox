@@ -1,6 +1,7 @@
 import logging
 import re
-from datetime import datetime
+from concurrent.futures import TimeoutError as FuturesTimeoutError
+from datetime import date, datetime, timedelta, timezone
 from typing import Literal, Optional
 
 import requests
@@ -138,6 +139,9 @@ def get_stock_bars(
     elif timeframe == "15Min":
         multiplier = 15
 
+    if feed == "sip":
+        end = min(end, datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(minutes=16))
+
     bar_request = StockBarsRequest(
         symbol_or_symbols=symbol,
         timeframe=tf,
@@ -188,3 +192,49 @@ def get_market_status(request: Request):
             status_code=503,
             detail="Alpaca API temporarily unavailable"
         )
+
+
+@router.get("/market-hours")
+@limiter.limit("120/minute")
+def get_market_hours(start: date, end: date, request: Request):
+    """Regular trading hours (Eastern) for each trading day in a range.
+
+    Weekends and holidays are left out. Early closes are reflected in "close".
+    """
+    cache_key = (start, end)
+    if cache_key in services.calendar_cache:
+        return services.calendar_cache[cache_key]
+    try:
+        resp = services.http_session.get(
+            f"{ALPACA_TRADING_BASE_URL}/v2/calendar",
+            params={"start": start.isoformat(), "end": end.isoformat()},
+            headers=ALPACA_HEADERS,
+            timeout=10,
+        )
+    except requests.exceptions.RequestException:
+        logger.exception("Error fetching market calendar")
+        raise HTTPException(status_code=503, detail="Alpaca API temporarily unavailable")
+    if resp.status_code != 200:
+        raise HTTPException(status_code=resp.status_code, detail="Failed to fetch market calendar from Alpaca")
+    days = [{"date": d["date"], "open": d["open"], "close": d["close"]} for d in resp.json()]
+    services.calendar_cache[cache_key] = days
+    return days
+
+
+@router.get("/full-history/{symbol}")
+@limiter.limit("60/minute")
+def get_full_history(symbol: str, request: Request):
+    """Closing prices from a stock's first trading day until now."""
+    symbol = validate_symbol(symbol)
+    if symbol in services.full_history_cache:
+        return services.full_history_cache[symbol]
+    try:
+        history = services.yf_executor.submit(services.fetch_full_history, symbol).result(timeout=9)
+    except FuturesTimeoutError:
+        raise HTTPException(status_code=504, detail=f"Timeout fetching history for {symbol}")
+    except Exception:
+        logger.exception("Error fetching full history for %s", symbol)
+        raise HTTPException(status_code=503, detail=f"Failed to fetch history for {symbol}")
+    if history:
+        services.full_history_cache[symbol] = history
+    return history
