@@ -54,6 +54,30 @@ func (h *PriceHandler) GetOne(w http.ResponseWriter, r *http.Request) {
 	respondJSON(w, http.StatusOK, result)
 }
 
+// PreviousClose returns the last official close before ?before=YYYY-MM-DD.
+func (h *PriceHandler) PreviousClose(w http.ResponseWriter, r *http.Request) {
+	symbol := chi.URLParam(r, "symbol")
+	if !validateSymbol(symbol) {
+		respondError(w, http.StatusBadRequest, "Invalid stock symbol: must be 1-5 uppercase letters")
+		return
+	}
+	before, err := time.Parse("2006-01-02", r.URL.Query().Get("before"))
+	if err != nil {
+		respondError(w, http.StatusBadRequest, "Invalid date format")
+		return
+	}
+	result, err := h.priceSvc.PreviousClose(r.Context(), symbol, before)
+	if err != nil {
+		respondError(w, http.StatusServiceUnavailable, "Failed to fetch previous close")
+		return
+	}
+	if result == nil {
+		respondError(w, http.StatusNotFound, "No previous close")
+		return
+	}
+	respondJSON(w, http.StatusOK, result)
+}
+
 func (h *PriceHandler) LastWeek(w http.ResponseWriter, r *http.Request) {
 	symbol := chi.URLParam(r, "symbol")
 	if !validateSymbol(symbol) {

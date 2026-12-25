@@ -11,6 +11,10 @@ export const toETMinutes = (dateStr: string): number => {
     return h * 60 + m;
 };
 
+// The Eastern Time calendar date of a timestamp, as YYYY-MM-DD
+export const toETDate = (dateStr: string): string =>
+    new Date(dateStr).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+
 // Format minutes since midnight as a time label
 export const formatMarketTime = (minutes: number): string => {
     const h = Math.floor(minutes / 60);

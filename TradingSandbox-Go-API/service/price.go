@@ -50,6 +50,7 @@ type PriceService struct {
 	tradeCache   *ttlCache[*dto.TradeResponseDTO]
 	companyCache *ttlCache[*dto.CompanyInfoDTO]
 	searchCache  *ttlCache[*dto.StockSearchResultDTO]
+	closeCache   *ttlCache[*dto.DailyPriceDTO]
 }
 
 func NewPriceService(baseURL, accessKey string, priceRepo *repo.DailyPriceRepo) *PriceService {
@@ -63,6 +64,7 @@ func NewPriceService(baseURL, accessKey string, priceRepo *repo.DailyPriceRepo) 
 		tradeCache:   newTTLCache[*dto.TradeResponseDTO](5*time.Second, 200),
 		companyCache: newTTLCache[*dto.CompanyInfoDTO](30*time.Minute, 200),
 		searchCache:  newTTLCache[*dto.StockSearchResultDTO](5*time.Minute, 500),
+		closeCache:   newTTLCache[*dto.DailyPriceDTO](time.Hour, 500),
 	}
 }
 
@@ -311,6 +313,42 @@ func (s *PriceService) FindByPeriod(ctx context.Context, symbol string, period d
 	})
 
 	return result, nil
+}
+
+// PreviousClose returns the official close of the last trading day before a date,
+// adjusted for splits, or nil if there isn't one.
+func (s *PriceService) PreviousClose(ctx context.Context, symbol string, before time.Time) (*dto.DailyPriceDTO, error) {
+	end := before.Format("2006-01-02")
+	key := symbol + ":" + end
+	if cached, ok := s.closeCache.Get(key); ok {
+		return cached, nil
+	}
+
+	// Ten days back spans any run of weekends and holidays
+	body, err := s.doGet(ctx, fmt.Sprintf("/bars/%s?start_date=%s&end_date=%s&timeframe=1Day&feed=sip",
+		symbol, before.AddDate(0, 0, -10).Format("2006-01-02"), end))
+	if err != nil {
+		return nil, err
+	}
+	var data dto.BarDataDTO
+	if err := json.Unmarshal(body, &data); err != nil {
+		return nil, err
+	}
+
+	var previous *dto.DailyPriceDTO
+	for _, bar := range data.Bars[symbol] { // oldest first
+		t, err := time.Parse(time.RFC3339, bar.Timestamp)
+		if err != nil {
+			return nil, err
+		}
+		if date := t.In(nyLoc).Format("2006-01-02"); date < end {
+			previous = &dto.DailyPriceDTO{Symbol: symbol, Date: date, ClosingPrice: decimal.NewFromFloat(bar.Close)}
+		}
+	}
+	if previous != nil {
+		s.closeCache.Set(key, previous)
+	}
+	return previous, nil
 }
 
 func (s *PriceService) FindOne(ctx context.Context, symbol string, date time.Time) (*dto.DailyPriceDTO, error) {

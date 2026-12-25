@@ -1,7 +1,7 @@
 import logging
 import re
 from datetime import datetime
-from typing import Optional
+from typing import Literal, Optional
 
 import requests
 from fastapi import APIRouter, HTTPException
@@ -95,12 +95,15 @@ def get_stock_bars(
         start_date: str,
         end_date: str,
         request: Request,
-        timeframe: Optional[str] = "1Day"
+        timeframe: Optional[str] = "1Day",
+        feed: Literal["iex", "sip"] = "iex",
 ):
     """Get historical bar data for a specific stock symbol
 
     - timeframe options: 1Min, 5Min, 15Min, 1Hour, 1Day, 1Week, 1Month
     - date format: YYYY-MM-DD
+    - feed: iex covers one exchange in real time. sip covers all of them, so its
+      daily close is the official one, but our plan can't read its last 15 minutes
     """
     symbol = validate_symbol(symbol)
     timeframe_map = {
@@ -141,7 +144,7 @@ def get_stock_bars(
         multiplier=multiplier if timeframe in ["5Min", "15Min"] else None,
         start=start,
         end=end,
-        feed=DataFeed.IEX,
+        feed=DataFeed(feed),
         adjustment=Adjustment.SPLIT,
     )
 

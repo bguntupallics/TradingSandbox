@@ -437,6 +437,20 @@ class TestBarsEndpoint:
 # 6. Market status endpoint
 # ===========================================================================
 
+class TestBarsFeed:
+    def test_feed_is_iex_unless_asked(self, monkeypatch):
+        feeds = []
+        monkeypatch.setattr(
+            services_module.client, "get_stock_bars",
+            lambda request: feeds.append(request.feed.value) or DummyBarsResult({"AAPL": []}),
+        )
+        url = "/bars/AAPL?start_date=2025-07-01&end_date=2025-07-02"
+        assert client.get(url, headers=AUTH_HEADER).status_code == 200
+        assert client.get(url + "&feed=sip", headers=AUTH_HEADER).status_code == 200
+        assert client.get(url + "&feed=nope", headers=AUTH_HEADER).status_code == 422
+        assert feeds == ["iex", "sip"]
+
+
 class TestMarketStatus:
     def test_success(self, monkeypatch):
         monkeypatch.setattr(

@@ -3,6 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { Star } from 'lucide-react';
 import {
     fetchPricesByPeriod,
+    fetchPreviousClose,
     fetchCompanyInfo,
     fetchApi,
     addToWatchlist,
@@ -15,7 +16,7 @@ import type { PriceData, TimePeriod, CompanyInfo } from '../services/api';
 import { withLiveTrade, type LiveTrade } from '../utils/livePrice';
 import UnifiedChart from '../components/UnifiedChart';
 import TradePanel from '../components/TradePanel';
-import { toETMinutes, formatMarketTime, MARKET_OPEN, MARKET_CLOSE, pickCategoryTicks } from '../utils/chartUtils';
+import { toETMinutes, toETDate, formatMarketTime, MARKET_OPEN, MARKET_CLOSE, pickCategoryTicks } from '../utils/chartUtils';
 import Skeleton, { SkeletonRow, SkeletonBlock } from '../components/Skeleton';
 import { useLivePrice } from '../hooks/useLivePrice';
 
@@ -52,6 +53,20 @@ export default function StockDetailPage() {
             setLatestTrade({ price: livePrice, timestamp: liveTimestamp });
         }
     }, [livePrice, liveTimestamp]);
+
+    // Close before the day of the latest trade. On a weekend that trade is Friday's,
+    // so the page keeps showing Friday's change.
+    const [previousClose, setPreviousClose] = useState<number | null>(null);
+    const tradeDate = !loading && latestTrade ? toETDate(latestTrade.timestamp) : null;
+    useEffect(() => {
+        setPreviousClose(null);
+        if (!upperSymbol || !tradeDate) return;
+        let current = true;
+        fetchPreviousClose(upperSymbol, tradeDate)
+            .then((close) => { if (current) setPreviousClose(close); })
+            .catch(() => {});
+        return () => { current = false; };
+    }, [upperSymbol, tradeDate]);
 
     // Initial data fetch
     useEffect(() => {
@@ -147,10 +162,20 @@ export default function StockDetailPage() {
         }
     };
 
-    const chartData = useMemo(
-        () => withLiveTrade(priceData, latestTrade, selectedPeriod),
-        [priceData, latestTrade, selectedPeriod],
-    );
+    const chartData = useMemo(() => {
+        // 1D shows regular hours only
+        const bars = selectedPeriod === '1D'
+            ? priceData.filter(d => {
+                const minutes = toETMinutes(d.timestamp);
+                return minutes >= MARKET_OPEN && minutes <= MARKET_CLOSE;
+            })
+            : priceData;
+        return withLiveTrade(bars, latestTrade, selectedPeriod);
+    }, [priceData, latestTrade, selectedPeriod]);
+
+    // What the change is measured from: the previous close on 1D, otherwise the
+    // start of the period. Null while unknown.
+    const basePrice = selectedPeriod === '1D' ? previousClose : priceData[0]?.closingPrice ?? null;
 
     // Transform chartData → { x, y }[]
     const isIntraday = selectedPeriod === '1D';
@@ -181,6 +206,7 @@ export default function StockDetailPage() {
 
     const chartYAxisConfig = useMemo(() => {
         const prices = chartData.map(d => d.closingPrice);
+        if (basePrice !== null) prices.push(basePrice); // keep the dashed line in view
         const minPrice = prices.length > 0 ? Math.min(...prices) : 0;
         const maxPrice = prices.length > 0 ? Math.max(...prices) : 0;
         const range = maxPrice - minPrice;
@@ -194,7 +220,7 @@ export default function StockDetailPage() {
             tickCount: 6,
             width: 70,
         };
-    }, [chartData]);
+    }, [chartData, basePrice]);
 
     const chartTooltipConfig = useMemo(() => ({
         formatter: (value: number) => [`$${value.toFixed(2)}`, 'Price'] as [string, string],
@@ -203,9 +229,7 @@ export default function StockDetailPage() {
             : (label: string | number) => `${label}`,
     }), [isIntraday]);
 
-    const firstPrice = priceData.length ? priceData[0].closingPrice : undefined;
-    const priceChange =
-        latestPrice !== null && firstPrice !== undefined ? latestPrice - firstPrice : 0;
+    const priceChange = latestPrice !== null && basePrice !== null ? latestPrice - basePrice : 0;
     const chartIsPositive = priceChange >= 0;
 
     const handleTradeComplete = () => {
@@ -246,7 +270,7 @@ export default function StockDetailPage() {
     }
 
     const isPositive = priceChange >= 0;
-    const percentChange = firstPrice ? (priceChange / firstPrice) * 100 : 0;
+    const percentChange = basePrice ? (priceChange / basePrice) * 100 : 0;
 
     return (
         <div className="container dashboard fade-in">
@@ -320,10 +344,9 @@ export default function StockDetailPage() {
                     <span
                         className={`portfolio-gain ${isPositive ? 'positive' : 'negative'}`}
                     >
-                        {isPositive ? '+' : '-'}$
-                        {Math.abs(priceChange).toFixed(2)} (
-                        {isPositive ? '+' : ''}
-                        {percentChange.toFixed(2)}%)
+                        {basePrice === null
+                            ? '\u00a0'
+                            : `${isPositive ? '+' : '-'}$${Math.abs(priceChange).toFixed(2)} (${isPositive ? '+' : ''}${percentChange.toFixed(2)}%)`}
                     </span>
                 </div>
             )}
@@ -338,8 +361,9 @@ export default function StockDetailPage() {
                 xAxisConfig={chartXAxisConfig}
                 yAxisConfig={chartYAxisConfig}
                 tooltipConfig={chartTooltipConfig}
-                referenceLine={firstPrice}
+                referenceLine={basePrice ?? undefined}
                 isPositive={chartIsPositive}
+                emptyMessage={isIntraday ? 'No regular-hours trades yet today.' : undefined}
             />
 
             {/* Trade Panel */}

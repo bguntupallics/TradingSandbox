@@ -94,6 +94,14 @@ export async function fetchPricesByPeriod(
     return fetchApi<PriceData[]>(`/api/prices/${symbol}/period/${period}`);
 }
 
+/** Official close of the last trading day before a date (YYYY-MM-DD). */
+export async function fetchPreviousClose(symbol: string, before: string): Promise<number> {
+    const { closingPrice } = await fetchApi<{ closingPrice: number }>(
+        `/api/prices/${symbol}/previous-close?before=${before}`
+    );
+    return closingPrice;
+}
+
 export async function searchStocks(
     query: string,
     limit: number = 10
