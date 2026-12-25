@@ -6,22 +6,30 @@ import (
 	"github.com/shopspring/decimal"
 )
 
+// TradeRequest is an order for a number of shares or a dollar amount, not both.
 type TradeRequest struct {
+	Symbol   string           `json:"symbol"`
+	Quantity decimal.Decimal  `json:"quantity"`
+	Amount   *decimal.Decimal `json:"amount"`
+	Type     string           `json:"type"` // BUY or SELL
+}
+
+type HoldingQuantityDTO struct {
 	Symbol   string          `json:"symbol"`
 	Quantity decimal.Decimal `json:"quantity"`
-	Type     string          `json:"type"` // BUY or SELL
 }
 
 type TradeResult struct {
-	TradeID              int64           `json:"tradeId,omitempty"`
-	Symbol               string          `json:"symbol"`
-	Type                 string          `json:"type"`
-	Quantity             decimal.Decimal `json:"quantity"`
-	PricePerShare        decimal.Decimal `json:"pricePerShare,omitempty"`
-	TotalCost            decimal.Decimal `json:"totalCost,omitempty"`
-	RemainingCashBalance decimal.Decimal `json:"remainingCashBalance,omitempty"`
-	ExecutedAt           *time.Time      `json:"executedAt,omitempty"`
-	Queued               bool            `json:"queued"`
+	TradeID              int64            `json:"tradeId,omitempty"`
+	Symbol               string           `json:"symbol"`
+	Type                 string           `json:"type"`
+	Quantity             decimal.Decimal  `json:"quantity"`
+	Amount               *decimal.Decimal `json:"amount"` // what was asked for, if ordered in dollars
+	PricePerShare        decimal.Decimal  `json:"pricePerShare,omitempty"`
+	TotalCost            decimal.Decimal  `json:"totalCost,omitempty"`
+	RemainingCashBalance decimal.Decimal  `json:"remainingCashBalance,omitempty"`
+	ExecutedAt           *time.Time       `json:"executedAt,omitempty"`
+	Queued               bool             `json:"queued"`
 }
 
 type PortfolioDTO struct {
@@ -66,6 +74,7 @@ type PendingOrderDTO struct {
 	Symbol         string           `json:"symbol"`
 	Type           string           `json:"type"`
 	Quantity       decimal.Decimal  `json:"quantity"`
+	Amount         *decimal.Decimal `json:"amount"` // set if ordered in dollars; quantity is then 0
 	Status         string           `json:"status"`
 	ReservedAmount *decimal.Decimal `json:"reservedAmount"`
 	CreatedAt      time.Time        `json:"createdAt"`

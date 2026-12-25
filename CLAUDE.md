@@ -29,6 +29,8 @@ Individual: `make run-api`, `make run-frontend`, `make run-data`
 - **DTOs:** `dto/` for request/response types, separate from `model/`
 - **Auth:** JWT cookies, middleware in `middleware/jwt.go`
 - **Account recovery:** no email is ever sent. Users recover with Google sign-in or one-time recovery codes (`service/credentials.go`). Linking Google removes the password, codes and sessions, because emails are never verified
+- **Order sizing:** orders are for shares or a dollar amount (`service/order_size.go`). Shares have 6 decimals; rounding must never favor the trader. Queued dollar orders keep `quantity` 0 until filled
+- **Schema changes:** existing tables are altered in `db/migrate.go`, run at startup; there are no migration files
 - **WebSocket:** `ws/` hub for live price streaming
 - **Scheduler:** `scheduler/scheduler.go` — cron jobs (snapshots at 4:30 PM ET Mon-Fri, pending order processing, stock split checks)
 - **Config:** `.env` file loaded by `config/config.go`

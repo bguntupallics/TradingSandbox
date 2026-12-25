@@ -730,6 +730,52 @@ button:disabled {
     padding: 0.6rem 0.75rem;
 }
 
+.trade-input-wrap {
+    position: relative;
+    display: block;
+}
+.trade-input-prefix {
+    position: absolute;
+    left: 0.75rem;
+    top: 50%;
+    transform: translateY(-50%);
+    font-size: 1.1rem;
+    color: var(--text-primary);
+}
+.trade-input.with-prefix {
+    padding-left: 1.6rem;
+}
+
+.trade-unit-toggle {
+    display: flex;
+    border: 1px solid var(--input-border);
+    border-radius: var(--radius-xl);
+    overflow: hidden;
+}
+.trade-unit-btn {
+    padding: 0.35rem 0.9rem;
+    border: none;
+    border-radius: 0;
+    background: transparent;
+    color: var(--text-secondary);
+    font-size: 0.825rem;
+    font-weight: 500;
+}
+.trade-unit-btn.active {
+    background-color: var(--button-bg);
+    color: var(--text-primary);
+}
+
+.trade-sell-all {
+    margin-left: 0.5rem;
+    padding: 0.15rem 0.6rem;
+    border: 1px solid var(--accent-red);
+    border-radius: var(--radius-xl);
+    background: transparent;
+    color: var(--accent-red);
+    font-size: 0.8rem;
+}
+
 .trade-price-info,
 .trade-estimate,
 .trade-balance-info {

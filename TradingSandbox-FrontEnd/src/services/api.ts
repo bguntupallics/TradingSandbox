@@ -144,17 +144,18 @@ export async function validateStock(symbol: string): Promise<StockValidation> {
 
 // --- Trading Types ---
 
-export interface TradeRequest {
+/** An order for a number of shares or a dollar amount. */
+export type TradeRequest = {
     symbol: string;
-    quantity: number;
     type: 'BUY' | 'SELL';
-}
+} & ({ quantity: number } | { amount: number });
 
 export interface TradeResult {
     tradeId: number;
     symbol: string;
     type: string;
     quantity: number;
+    amount: number | null; // what was asked for, if ordered in dollars
     pricePerShare: number;
     totalCost: number;
     remainingCashBalance: number;
@@ -211,6 +212,7 @@ export interface PendingOrder {
     symbol: string;
     type: string;
     quantity: number;
+    amount: number | null; // set if ordered in dollars; quantity is then 0
     status: string;
     reservedAmount: number;
     createdAt: string;
@@ -283,6 +285,12 @@ export async function fetchPortfolio(): Promise<PortfolioData> {
 
 export async function fetchPortfolioClose(): Promise<PortfolioClose | null> {
     return fetchApi<PortfolioClose | null>('/api/trade/portfolio/close');
+}
+
+/** How many shares of a stock the user owns. */
+export async function fetchSharesOwned(symbol: string): Promise<number> {
+    const { quantity } = await fetchApi<{ quantity: number }>(`/api/trade/holdings/${symbol}`);
+    return quantity;
 }
 
 export async function fetchTradeHistory(): Promise<TradeHistoryItem[]> {

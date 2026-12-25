@@ -6,6 +6,7 @@ import (
 	"errors"
 
 	"github.com/jmoiron/sqlx"
+	"github.com/shopspring/decimal"
 
 	"github.com/bhargavguntupalli/tradingsandbox-go-api/model"
 )
@@ -26,6 +27,14 @@ func (r *HoldingRepo) FindByUserAndSymbolTx(ctx context.Context, tx *sqlx.Tx, us
 		return nil, nil
 	}
 	return &h, err
+}
+
+// FindQuantity returns how many shares a user holds, or zero.
+func (r *HoldingRepo) FindQuantity(ctx context.Context, userID int64, symbol string) (decimal.Decimal, error) {
+	var quantity decimal.Decimal
+	err := r.db.GetContext(ctx, &quantity,
+		`SELECT COALESCE(SUM(quantity), 0) FROM holdings WHERE user_id = $1 AND symbol = $2`, userID, symbol)
+	return quantity, err
 }
 
 func (r *HoldingRepo) CreateTx(ctx context.Context, tx *sqlx.Tx, h *model.Holding) error {

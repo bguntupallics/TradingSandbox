@@ -8,11 +8,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
 	"os"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -90,7 +92,7 @@ func (c *testClient) do(method, path string, body interface{}) *http.Response {
 	return resp
 }
 
-func (c *testClient) get(path string) *http.Response  { return c.do("GET", path, nil) }
+func (c *testClient) get(path string) *http.Response { return c.do("GET", path, nil) }
 func (c *testClient) post(path string, body interface{}) *http.Response {
 	return c.do("POST", path, body)
 }
@@ -533,6 +535,78 @@ func TestIntegration(t *testing.T) {
 				resp := client.delete(fmt.Sprintf("/api/trade/pending-orders/%d", int64(pendingOrderID)))
 				requireStatus(t, resp, 204)
 			})
+		}
+	})
+
+	// -----------------------------------------------------------------------
+	// 5b. Orders in dollars. With the market closed they are queued instead of filled.
+	// -----------------------------------------------------------------------
+	t.Run("DollarOrders", func(t *testing.T) {
+		order := func(body map[string]interface{}) (int, map[string]interface{}) {
+			body["symbol"] = "AAPL"
+			resp := client.post("/api/trade/execute", body)
+			status := resp.StatusCode
+			return status, readJSON(t, resp)
+		}
+		balance := func() float64 {
+			resp := client.get("/api/account/balance")
+			requireStatus(t, resp, 200)
+			b, err := strconv.ParseFloat(trimQuotes(strings.TrimSpace(string(readBody(t, resp)))), 64)
+			if err != nil {
+				t.Fatalf("balance: %v", err)
+			}
+			return b
+		}
+
+		before := balance()
+		status, m := order(map[string]interface{}{"amount": 100, "type": "BUY"})
+		if status != 200 {
+			t.Fatalf("buy $100: status %d: %v", status, m)
+		}
+		if spent := before - balance(); math.Abs(spent-100) > 0.001 {
+			t.Errorf("$100 order took $%.4f", spent)
+		}
+
+		if queued, _ := m["queued"].(bool); queued {
+			resp := client.get("/api/trade/pending-orders")
+			requireStatus(t, resp, 200)
+			orders := readJSONArray(t, resp)
+			if len(orders) != 1 {
+				t.Fatalf("got %d pending orders, want only this one", len(orders))
+			}
+			pending := orders[0].(map[string]interface{})
+			if pending["amount"] != 100.0 {
+				t.Errorf("pending amount = %v", pending["amount"])
+			}
+			requireStatus(t, client.delete(fmt.Sprintf("/api/trade/pending-orders/%d", int64(pending["id"].(float64)))), 204)
+		} else {
+			resp := client.get("/api/trade/holdings/AAPL")
+			requireStatus(t, resp, 200)
+			held := readJSON(t, resp)["quantity"].(float64)
+			if held <= 0 || held != m["quantity"].(float64) {
+				t.Errorf("bought %v but hold %v", m["quantity"], held)
+			}
+			if status, m := order(map[string]interface{}{"amount": 40, "type": "SELL"}); status != 200 || m["totalCost"] != 40.0 {
+				t.Errorf("sell $40: status %d: %v", status, m)
+			}
+			resp = client.get("/api/trade/holdings/AAPL")
+			requireStatus(t, resp, 200)
+			if status, m := order(map[string]interface{}{"quantity": readJSON(t, resp)["quantity"], "type": "SELL"}); status != 200 {
+				t.Errorf("sell the rest: status %d: %v", status, m)
+			}
+		}
+
+		for name, body := range map[string]map[string]interface{}{
+			"under $1":          {"amount": 0.5, "type": "BUY"},
+			"fraction of cent":  {"amount": 5.001, "type": "BUY"},
+			"more than cash":    {"amount": 5000000, "type": "BUY"},
+			"shares and amount": {"amount": 5, "quantity": 1, "type": "BUY"},
+			"neither":           {"type": "BUY"},
+			"not owned":         {"amount": 5, "type": "SELL"},
+		} {
+			if status, m := order(body); status < 400 || status >= 500 {
+				t.Errorf("%s: status %d: %v", name, status, m)
+			}
 		}
 	})
 

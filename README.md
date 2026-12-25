@@ -6,7 +6,7 @@ A Robinhood-style paper trading platform where you trade with fake money at real
 
 - **Paper trading** with $100,000 starting balance at live market prices
 - **Queued orders** when market is closed, auto-executed at next open
-- **Fractional shares** (0.01 minimum)
+- **Orders in shares or dollars**, with fractional shares to 6 decimals ($1 minimum for dollar orders)
 - **Stock detail pages** with price charts (1D, 1W, 1M, 3M, 6M, 1Y), company info, and key stats
 - **Portfolio history chart** tracking value over time
 - **Watchlist** to track stocks you're interested in

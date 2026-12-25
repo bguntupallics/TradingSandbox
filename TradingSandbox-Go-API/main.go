@@ -65,6 +65,11 @@ func main() {
 	// Seed data
 	ctx := context.Background()
 
+	if err := db.Migrate(ctx, database); err != nil {
+		slog.Error("failed to migrate database", "err", err)
+		os.Exit(1)
+	}
+
 	// Ensure stock_splits table exists
 	if err := stockSplitRepo.EnsureTable(ctx); err != nil {
 		slog.Error("failed to ensure stock_splits table", "err", err)
@@ -218,6 +223,7 @@ func main() {
 		// Trade
 		r.Post("/api/trade/execute", tradeHandler.ExecuteTrade)
 		r.Get("/api/trade/portfolio", tradeHandler.GetPortfolio)
+		r.Get("/api/trade/holdings/{symbol}", tradeHandler.GetHolding)
 		r.Get("/api/trade/history", tradeHandler.GetTradeHistory)
 		r.Get("/api/trade/pending-orders", tradeHandler.GetPendingOrders)
 		r.Delete("/api/trade/pending-orders/{id}", tradeHandler.CancelPendingOrder)

@@ -108,15 +108,6 @@ func TestReconciles(t *testing.T) {
 	}
 }
 
-func TestParseTradeRequestRejectsFineQuantities(t *testing.T) {
-	for qty, ok := range map[string]bool{"0.01": true, "1.50": true, "2.000": true, "0.004": false, "1.005": false, "0": false, "-1": false} {
-		_, _, err := parseTradeRequest(dto.TradeRequest{Symbol: "AAPL", Type: "BUY", Quantity: decimal.RequireFromString(qty)})
-		if (err == nil) != ok {
-			t.Errorf("%s: err = %v", qty, err)
-		}
-	}
-}
-
 func TestSlotsFollowMarketHours(t *testing.T) {
 	day := func(d int) time.Time { return time.Date(2026, time.March, d, 0, 0, 0, 0, time.UTC) }
 	// The 4th closes at 1 PM and the 5th is a holiday

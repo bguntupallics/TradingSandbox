@@ -41,11 +41,13 @@ export default function HelpPage() {
             <div className="panel mt-1">
                 <h3>Trading</h3>
                 <p className="text-secondary" style={{ fontSize: '0.875rem', lineHeight: 1.6, marginTop: '0.5rem' }}>
-                    On any stock's detail page, use the trade panel to place buy or sell orders.
-                    <strong> Market orders</strong> execute immediately at the current price during market hours.
-                    <strong> Limit orders</strong> let you set a target price — the order stays pending
-                    until the stock reaches your price or you cancel it.
-                    You can only sell shares you currently hold.
+                    On any stock's detail page, use the trade panel to buy or sell. Order in{' '}
+                    <strong>shares</strong>, including fractions, or in <strong>dollars</strong>: buying
+                    $50 of a stock gets you however many shares $50 pays for (minimum $1).
+                    Orders fill immediately at the current price during market hours. When the market
+                    is closed they wait for the next open and fill at the price then, so the number of
+                    shares in a dollar order is only known at that point. You can cancel waiting orders
+                    from your dashboard, and you can only sell shares you currently hold.
                 </p>
             </div>
 

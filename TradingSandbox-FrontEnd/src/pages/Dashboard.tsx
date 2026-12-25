@@ -23,6 +23,7 @@ import { useLivePrices } from '../hooks/useLivePrice';
 import { useMarketClose } from '../hooks/useMarketClose';
 import { usePortfolioClose } from '../hooks/usePortfolioClose';
 import PriceChange from '../components/PriceChange';
+import { describeShares, formatDollars, formatShares } from '../utils/shares';
 import UnifiedChart from '../components/UnifiedChart';
 import { toETDate, toETMinutes, formatMarketTime, MARKET_OPEN, pickCategoryTicks, sessionTicks } from '../utils/chartUtils';
 type HistoryPeriod = '1D' | '1W' | '1M' | '3M' | '6M' | '1Y' | '5Y' | 'ALL';
@@ -459,7 +460,7 @@ export default function Dashboard() {
                                     </span>
                                     <span className="trade-history-symbol">{order.symbol}</span>
                                     <span className="text-secondary">
-                                        {order.quantity.toFixed(2)} shares
+                                        {order.amount !== null ? formatDollars(order.amount) : describeShares(order.quantity)}
                                     </span>
                                 </div>
                                 <div className="pending-order-right">
@@ -505,7 +506,7 @@ export default function Dashboard() {
                                     <div className="holding-left">
                                         <span className="holding-symbol">{h.symbol}</span>
                                         <span className="holding-shares text-secondary">
-                                            {h.quantity.toFixed(2)} share{h.quantity !== 1 ? 's' : ''}
+                                            {describeShares(h.quantity)}
                                         </span>
                                     </div>
                                     <div className="holding-right">
@@ -582,7 +583,7 @@ export default function Dashboard() {
                                     </span>
                                     <span className="trade-history-symbol">{t.symbol}</span>
                                     <span className="text-secondary">
-                                        {t.quantity.toFixed(2)} @ ${t.pricePerShare.toFixed(2)}
+                                        {formatShares(t.quantity)} @ ${t.pricePerShare.toFixed(2)}
                                     </span>
                                 </div>
                                 <div className="trade-history-right">

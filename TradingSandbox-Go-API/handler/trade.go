@@ -54,6 +54,15 @@ func (h *TradeHandler) GetPortfolio(w http.ResponseWriter, r *http.Request) {
 	respondJSON(w, http.StatusOK, portfolio)
 }
 
+func (h *TradeHandler) GetHolding(w http.ResponseWriter, r *http.Request) {
+	holding, err := h.tradingSvc.GetHolding(r.Context(), getUsername(r), chi.URLParam(r, "symbol"))
+	if err != nil {
+		handleServiceError(w, r, err)
+		return
+	}
+	respondJSON(w, http.StatusOK, holding)
+}
+
 func (h *TradeHandler) GetTradeHistory(w http.ResponseWriter, r *http.Request) {
 	pageStr := r.URL.Query().Get("page")
 	sizeStr := r.URL.Query().Get("size")
